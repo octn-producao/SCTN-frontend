@@ -42,9 +42,11 @@ Depois, acesse `http://localhost:8080`.
 - O usuário correspondente precisa existir no provedor de identidade configurado
   com autenticação por senha habilitada.
 
-## Cardápio mensal da Geronvida
+## Cardápio mensal institucional
 
-- Em **Formulários → Cardápio mensal**, a nutricionista autorizada abre a minuta de janeiro de 2027 com 31 dias e seis refeições por dia.
+- Em **Formulários → Cardápio mensal**, a nutricionista autorizada abre a minuta de janeiro de 2027 com 31 dias e seis refeições por dia. O seletor no topo permite abrir outro mês ou outra instituição já vinculada ao TratamentoWeb.
+- Há visão diária, semanal e mensal, com apresentação simplificada para a cozinha ou técnica. O mapa de dietas individual também permite as três escalas.
+- Cada refeição registra quantos residentes e funcionários serão atendidos. O painel operacional soma quantidades por alimento, aplica as substituições confirmadas do mapa, estima compra, custo e saldo do orçamento e desconta o estoque no total mensal. Preços e estoque são informados pela equipe; o custo fica pendente enquanto faltar composição ou preço.
 - O cardápio coletivo e as substituições regionais podem ser editados e impressos. O registro individual fica na área profissional e não aparece na impressão geral.
 - A minuta coletiva é entregue pelo backend após autenticação. O arquivo privado de adaptações está em `../PRIVATE/geronvida-2027-01-adaptacoes.json` e deve ser importado manualmente após conferir censo e prescrições atuais.
 - A consulta ao TratamentoWeb lista pacientes da ORG_0002; ela não determina quem reside hoje na Geronvida. O documento-base menciona 22 residentes e o recorte antigo contém 17 cadastros.

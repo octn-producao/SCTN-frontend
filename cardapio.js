@@ -1,5 +1,8 @@
 const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
-const endpoint = '/api/menus/geronvida/2027-01';
+const params = new URLSearchParams(location.search);
+const institutionId = params.get('institution') || 'geronvida';
+const month = params.get('month') || '2027-01';
+const endpoint = `/api/menus/${encodeURIComponent(institutionId)}/${encodeURIComponent(month)}`;
 const mealKeys = ['breakfast','morning','lunch','afternoon','dinner','supper'];
 const mealLabels = ['Café da manhã','Lanche da manhã','Almoço','Lanche da tarde','Jantar','Ceia'];
 const message = document.getElementById('menu-message');
@@ -15,6 +18,7 @@ const nutrientFields = [
 ];
 let foodCatalog = new Map();
 let pickingRow = null;
+let operations = null;
 
 function setMessage(value, failed = false) {
   message.textContent = value;
@@ -49,11 +53,11 @@ async function refreshSession() {
 }
 
 function esc(value) {
-  return String(value || '').replace(/[&<>"']/g, item => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[item]));
+  return String(value ?? '').replace(/[&<>"']/g, item => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[item]));
 }
 
 function foodDisplay(food) { return food.nome; }
-function formatNumber(value) { return value === null || value === undefined ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+function formatNumber(value) { return value === null || value === undefined ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 3 }); }
 function formatNutrients(values) {
   if (!values) return 'Composição pendente';
   return nutrientFields.map(([key,label]) => `${label}: ${formatNumber(values[key])}`).join(' · ');
@@ -104,10 +108,10 @@ function updateNutrition(target) {
         delete select.dataset.pendingValue;
       });
       editor.querySelectorAll('.food-row').forEach(row => { row.querySelector('.food-row-nutrients').textContent = formatNutrients(rowNutrients(row)); });
-      editor.querySelector('.meal-nutrients').textContent = `Total da refeição: ${formatNutrients(sumRows(mainRows))}`;
+      editor.querySelector('.meal-nutrients').textContent = `Por pessoa na refeição: ${formatNutrients(sumRows(mainRows))}`;
     });
     const complete = [...card.querySelectorAll('.meal-editor')].every(editor => editor.querySelector('.main-items .food-row'));
-    card.querySelector('.day-nutrients').textContent = `Total do dia: ${formatNutrients(complete ? sumRows(dailyRows) : null)}`;
+    card.querySelector('.day-nutrients').textContent = `Por pessoa no dia: ${formatNutrients(complete ? sumRows(dailyRows) : null)}`;
   });
 }
 function addFoodRow(editor, line = {}, alternative = false) {
@@ -126,7 +130,7 @@ function addFoodRow(editor, line = {}, alternative = false) {
   const input = document.createElement('input');
   input.dataset.foodName = 'true';
   input.readOnly = true;
-  input.placeholder = 'Selecione na base da ORG_0002';
+  input.placeholder = 'Selecione na base da organização';
   input.value = foodCatalog.get(line.foodId) ? foodDisplay(foodCatalog.get(line.foodId)) : (line.foodName || '');
   foodLabel.append(input);
   const choose = document.createElement('button');
@@ -151,7 +155,7 @@ function addFoodRow(editor, line = {}, alternative = false) {
   }
   const remove = document.createElement('button');
   remove.type = 'button'; remove.textContent = 'Remover';
-  remove.addEventListener('click', () => { row.remove(); markDirty(); updateNutrition(); });
+  remove.addEventListener('click', () => { row.remove(); markDirty(); updateNutrition(); renderFoodPlanning(); });
   row.append(remove);
   const nutrients = document.createElement('small');
   nutrients.className = 'food-row-nutrients';
@@ -187,10 +191,10 @@ function technicalEditor(key, technical = {}) {
 async function loadFoods() {
   const status = document.getElementById('catalog-status');
   try {
-    const result = await request('/api/menus/geronvida/foods');
-    if (result.organization !== 'ORG_0002' || !Array.isArray(result.foods)) throw new Error('Base de alimentos incompatível.');
+    const result = await request(`/api/menus/${encodeURIComponent(institutionId)}/foods`);
+    if (result.organization !== menu.organization || !Array.isArray(result.foods)) throw new Error('Base de alimentos incompatível.');
     foodCatalog = new Map(result.foods.map(food => [food.id, food]));
-    status.textContent = `${result.foods.length} alimentos da ORG_0002 disponíveis. Valores por 100 g; confira fonte, preparo e gramatura.`;
+    status.textContent = `${result.foods.length} alimentos da ${menu.organization} disponíveis. Valores por 100 g; confira fonte, preparo e gramatura.`;
     document.querySelectorAll('.food-row').forEach(row => {
       const food = foodCatalog.get(rowFoodId(row));
       if (food) row.querySelector('[data-food-name]').value = foodDisplay(food);
@@ -204,15 +208,21 @@ async function loadFoods() {
       if (menu?.status === 'approved') markDirty();
     }
     updateNutrition();
+    renderFoodPlanning();
   } catch (error) {
     status.textContent = `Base nutricional indisponível: ${error.message} A composição técnica requer a integração ativa com o TratamentoWeb.`;
   }
 }
 
 function renderFoodResults() {
-  const query = document.getElementById('food-search').value.trim().toLocaleLowerCase('pt-BR');
-  const matches = [...foodCatalog.values()].filter(food => `${food.nome} ${food.categoria} ${food.codigoTaco || ''}`.toLocaleLowerCase('pt-BR').includes(query));
-  document.getElementById('food-picker-count').textContent = `${matches.length} resultado(s); exibindo até 60.`;
+  const simplify = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+  const query = simplify(document.getElementById('food-search').value.trim());
+  const terms = query.split(/[^a-z0-9]+/).filter(term => term.length > 2 && !['com','sem','dos','das','uma','para'].includes(term));
+  const matches = [...foodCatalog.values()].filter(food => {
+    const haystack = simplify(`${food.nome} ${food.categoria} ${food.codigoTaco || ''}`);
+    return !query || haystack.includes(query) || (terms.length > 1 && terms.some(term => haystack.includes(term)));
+  });
+  document.getElementById('food-picker-count').textContent = `${matches.length} resultado(s); exibindo até 60. Preparações compostas, como café com leite, exigem selecionar cada ingrediente e informar sua gramatura.`;
   const results = document.getElementById('food-results');
   results.replaceChildren();
   matches.slice(0, 60).forEach(food => {
@@ -229,14 +239,14 @@ function renderFoodResults() {
       pickingRow.querySelector('[data-food-name]').value = foodDisplay(food);
       pickingRow.querySelector('.food-row-meta').textContent = `Base: ${food.fonte || 'não informada'}${food.codigoTaco ? ` · TACO ${food.codigoTaco}` : ''} · ${food.referencia || 'sem referência'} · ${food.categoria || 'sem categoria'} · ${food.unidadePadrao || 'sem unidade'} (${formatNumber(food.gramasPorUnidade)} g/unid.)`;
       document.getElementById('food-picker').close();
-      markDirty(); updateNutrition();
+      markDirty(); updateNutrition(); renderFoodPlanning();
     });
     results.append(button);
   });
 }
 
 function openFoodPicker(row) {
-  if (!foodCatalog.size) { setMessage('A base de alimentos da ORG_0002 está indisponível. Tente recarregar a página.', true); return; }
+  if (!foodCatalog.size) { setMessage('A base de alimentos da instituição está indisponível. Tente recarregar a página.', true); return; }
   pickingRow = row;
   document.getElementById('food-search').value = '';
   renderFoodResults();
@@ -286,6 +296,7 @@ function makeAdaptation(record = {}) {
 }
 
 function markDirty(event) {
+  if (['operations-period','menu-view','menu-presentation'].includes(event?.target?.id)) return;
   if (menu?.status === 'approved' && !dirty) {
     menu.status = 'draft';
     document.getElementById('menu-status').value = event?.target?.id === 'menu-status' && event.target.value === 'ready_for_review'
@@ -298,13 +309,106 @@ function markDirty(event) {
   }
   dirty = true;
   document.getElementById('save-state').textContent = 'Alterações não salvas';
+  document.getElementById('operations-status').textContent = 'Dados alterados. Salve para atualizar o orçamento e o estoque.';
+}
+
+function collectFoodPlanning() {
+  return Object.fromEntries([...document.querySelectorAll('#food-planning-rows tr')].map(row => [row.dataset.foodId, {
+    pricePerKg: row.querySelector('[data-price]').value === '' ? null : Number(row.querySelector('[data-price]').value),
+    stockKg: row.querySelector('[data-stock]').value === '' ? null : Number(row.querySelector('[data-stock]').value),
+    yieldPercent: Number(row.querySelector('[data-yield]').value),
+  }]));
+}
+
+function plannedFoodName(foodId) {
+  const catalogName = foodCatalog.get(foodId)?.nome;
+  if (catalogName) return catalogName;
+  const row = [...document.querySelectorAll('.food-row')].find(item => rowFoodId(item) === foodId);
+  return row?.querySelector('[data-food-name]')?.value || foodId;
+}
+
+function renderFoodPlanning() {
+  const current = { ...(menu?.foodPlanning || {}), ...collectFoodPlanning() };
+  const ids = new Set([...document.querySelectorAll('.main-items .food-row, .alternative-items .food-row')].map(rowFoodId).filter(Boolean));
+  const body = document.getElementById('food-planning-rows');
+  body.replaceChildren();
+  [...ids].sort((a,b) => plannedFoodName(a).localeCompare(plannedFoodName(b), 'pt-BR')).forEach(foodId => {
+    const row = document.createElement('tr'); row.dataset.foodId = foodId;
+    const name = document.createElement('td'); name.textContent = plannedFoodName(foodId);
+    row.append(name);
+    for (const [key, value, min, max] of [['price',current[foodId]?.pricePerKg ?? '',0,10000],['stock',current[foodId]?.stockKg ?? '',0,100000],['yield',current[foodId]?.yieldPercent ?? 100,0.1,100]]) {
+      const cell = document.createElement('td'); const input = document.createElement('input');
+      input.type = 'number'; input.min = String(min); input.max = String(max); input.step = key === 'yield' ? '0.1' : '0.01';
+      input.dataset[key] = 'true'; input.value = value;
+      input.setAttribute('aria-label', `${{price:'Preço por kg',stock:'Estoque em kg',yield:'Rendimento percentual'}[key]} de ${name.textContent}`);
+      cell.append(input); row.append(cell);
+    }
+    body.append(row);
+  });
+}
+
+function renderOperations() {
+  if (!operations) return;
+  const picker = document.getElementById('operations-period');
+  const selected = picker.value;
+  picker.replaceChildren(new Option('Mês completo', 'month'));
+  operations.weekly.forEach(week => picker.add(new Option(`Semana ${week.week}: ${week.from.slice(8)}/${week.from.slice(5,7)} a ${week.to.slice(8)}/${week.to.slice(5,7)}`, `week-${week.week}`)));
+  operations.daily.forEach(day => picker.add(new Option(new Intl.DateTimeFormat('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`)), day.date)));
+  picker.value = [...picker.options].some(option => option.value === selected) ? selected : 'month';
+  const period = picker.value === 'month' ? operations.monthly : picker.value.startsWith('week-')
+    ? operations.weekly[Number(picker.value.slice(5)) - 1] : operations.daily.find(day => day.date === picker.value);
+  if (!period) return;
+  const money = value => value === null || value === undefined ? 'Pendente' : Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  document.getElementById('operations-people').textContent = `${period.residentMeals} + ${period.staffMeals}`;
+  document.getElementById('operations-cost').textContent = money(period.cost);
+  document.getElementById('operations-purchase').textContent = money(period.purchaseCost);
+  document.getElementById('operations-balance').textContent = picker.value === 'month' ? money(period.budgetBalance) : 'Ver mês';
+  document.getElementById('operations-status').textContent = `${period.adjustments} substituição(ões) técnicas · ${period.specialDietResidentDays} residente-dia em dieta especial · ${period.unmappedMeals} refeição(ões) sem composição · ${period.missingCensus} censo(s) pendente(s) · ${period.missingPrices} preço(s) pendente(s) · ${period.missingStock} estoque(s) pendente(s) · ${period.unappliedAdjustments} ajuste(s) acima do censo. Mapa: ${operations.dietMapStatus === 'missing' ? 'não cadastrado' : operations.dietMapStatus}.`;
+  const body = document.getElementById('operations-foods'); body.replaceChildren();
+  period.foods.forEach(food => {
+    const row = document.createElement('tr');
+    const values = [plannedFoodName(food.foodId), formatNumber(food.edibleGrams / 1000), formatNumber(food.purchaseKg), money(food.cost), formatNumber(food.toBuyKg), money(food.purchaseCost)];
+    values.forEach(value => { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); });
+    body.append(row);
+  });
+  const weeks = document.getElementById('operations-weeks'); weeks.replaceChildren();
+  operations.weekly.forEach(week => {
+    const row = document.createElement('tr');
+    [`Semana ${week.week} (${week.from.slice(8)}–${week.to.slice(8)})`,week.days,week.residentMeals,week.staffMeals,week.adjustments,money(week.cost),money(week.purchaseCost)].forEach(value => {
+      const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+    }); weeks.append(row);
+  });
+}
+
+async function loadOperations() {
+  try {
+    const result = await request(`${endpoint}/operations`);
+    if (result.menuRevision !== revision) { document.getElementById('operations-status').textContent = 'Salve as alterações para atualizar o planejamento operacional.'; return; }
+    operations = result.operations;
+    renderOperations();
+  } catch(error) { document.getElementById('operations-status').textContent = error.message; }
 }
 
 function fillForm() {
-  document.getElementById('institution-name').value = menu.institutionName || 'Geronvida';
+  document.getElementById('institution-name').value = menu.institutionName || institutionId;
+  document.getElementById('organization-id').value = menu.organization;
+  const formattedMonth = new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${month}-01T12:00:00Z`));
+  document.getElementById('month-display').value = formattedMonth;
+  document.getElementById('menu-heading-context').textContent = `${menu.institutionName} · ${menu.organization}`;
+  document.getElementById('menu-heading-month').textContent = `${formattedMonth} · seis refeições diárias · planejamento institucional`;
+  document.getElementById('planning-title').textContent = `Planejamento dos ${menu.days.length} dias`;
+  document.getElementById('historical-notice').hidden = institutionId !== 'geronvida';
+  document.getElementById('reference-audience').hidden = institutionId !== 'geronvida';
+  document.getElementById('food-picker-title').textContent = `Selecionar alimento da ${menu.organization}`;
+  document.title = `Cardápio mensal · ${menu.institutionName} · OCTN`;
+  const mapHref = `./mapa-dietas.html?institution=${encodeURIComponent(institutionId)}&month=${encodeURIComponent(month)}`;
+  document.getElementById('diet-map-link').href = mapHref;
+  document.getElementById('diet-map-inline-link').href = mapHref;
   document.getElementById('menu-status').value = menu.status || 'draft';
   document.getElementById('substitutions').value = menu.substitutions || '';
   document.getElementById('operational-notes').value = menu.operationalNotes || '';
+  document.getElementById('monthly-budget').value = menu.monthlyBudget ?? '';
+  document.getElementById('stock-checked-at').value = menu.stockCheckedAt || '';
   document.getElementById('nutritionist').value = menu.review?.nutritionist || '';
   document.getElementById('crn').value = menu.review?.crn || '';
   document.getElementById('reviewed-at').value = (menu.review?.reviewedAt || '').slice(0,10);
@@ -314,13 +418,17 @@ function fillForm() {
   document.getElementById('roster-confirmed').checked = menu.review?.rosterConfirmed === true;
   const weeks = document.getElementById('weeks');
   weeks.replaceChildren();
+  const view = document.getElementById('menu-view');
+  view.replaceChildren(new Option('Mês inteiro', 'month'));
   for (let start = 0; start < menu.days.length; start += 7) {
     const group = menu.days.slice(start,start+7);
     const details = document.createElement('details');
     details.className = 'week';
+    details.dataset.week = String(Math.floor(start / 7) + 1);
+    view.add(new Option(`Semana ${details.dataset.week}`, `week-${details.dataset.week}`));
     if (start === 0) details.open = true;
     const summary = document.createElement('summary');
-    summary.textContent = `Semana ${Math.floor(start/7)+1} · ${group[0].date.slice(8)}/01 a ${group.at(-1).date.slice(8)}/01`;
+    summary.textContent = `Semana ${Math.floor(start/7)+1} · ${group[0].date.slice(8)}/${group[0].date.slice(5,7)} a ${group.at(-1).date.slice(8)}/${group.at(-1).date.slice(5,7)}`;
     details.append(summary);
     const content = document.createElement('div');
     content.className = 'week-content';
@@ -339,13 +447,25 @@ function fillForm() {
         const title = document.createElement('h4');
         title.textContent = mealLabels[index];
         const label = document.createElement('label');
-        label.textContent = 'Observações do preparo (texto auxiliar)';
+        label.textContent = 'Preparação / descrição para a cozinha';
         const textarea = document.createElement('textarea');
         textarea.dataset.meal = key;
         textarea.maxLength = 500;
         textarea.value = day[key] || '';
         label.append(textarea);
         mealCard.append(title, technicalEditor(key, day.technical?.[key]), label);
+        const counts = document.createElement('div');
+        counts.className = 'meal-servings';
+        for (const [kind, caption] of [['residents', 'Residentes'], ['staff', 'Funcionários']]) {
+          const wrapper = document.createElement('label');
+          wrapper.textContent = caption;
+          const input = document.createElement('input');
+          input.type = 'number'; input.min = '0'; input.max = '1000'; input.step = '1';
+          input.dataset.servings = kind;
+          input.value = day.servings?.[key]?.[kind] ?? 0;
+          wrapper.append(input); counts.append(wrapper);
+        }
+        mealCard.append(counts);
         meals.append(mealCard);
       });
       card.append(meals);
@@ -353,6 +473,7 @@ function fillForm() {
       dayNutrients.className = 'day-nutrients';
       card.append(dayNutrients);
       content.append(card);
+      view.add(new Option(new Intl.DateTimeFormat('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`)), day.date));
     }
     details.append(content);
     weeks.append(details);
@@ -363,10 +484,23 @@ function fillForm() {
   document.getElementById('meal-count').textContent = String(menu.days.length * 6);
   document.getElementById('save-state').textContent = revision ? 'Salvo no sistema' : 'Minuta inicial';
   updateNutrition();
+  renderFoodPlanning();
+  applyMenuView();
   dirty = false;
   workspace.hidden = false;
   document.getElementById('save-menu').disabled = false;
   document.getElementById('print-menu').disabled = false;
+}
+
+function applyMenuView() {
+  const selected = document.getElementById('menu-view').value;
+  document.body.classList.toggle('kitchen-view', document.getElementById('menu-presentation').value === 'kitchen');
+  document.querySelectorAll('#weeks .week').forEach(week => {
+    const matchingDay = selected !== 'month' && !selected.startsWith('week-') && !!week.querySelector(`.day[data-date="${selected}"]`);
+    week.hidden = selected !== 'month' && selected !== `week-${week.dataset.week}` && !matchingDay;
+    if (!week.hidden && selected !== 'month') week.open = true;
+    week.querySelectorAll('.day').forEach(day => { day.hidden = matchingDay && day.dataset.date !== selected; });
+  });
 }
 
 function collect() {
@@ -380,14 +514,24 @@ function collect() {
         alternatives: [...editor.querySelectorAll('.alternative-items .food-row')].map(rowData),
       }];
     }))],
+    ['servings', Object.fromEntries(mealKeys.map(key => {
+      const cardForMeal = card.querySelector(`[data-technical="${key}"]`).closest('.meal-card');
+      return [key, {
+        residents: Number(cardForMeal.querySelector('[data-servings="residents"]').value),
+        staff: Number(cardForMeal.querySelector('[data-servings="staff"]').value),
+      }];
+    }))],
   ]));
   const patientAdaptations = [...document.querySelectorAll('.adaptation')].map(row => Object.fromEntries(
     ['patientLogin','specialDiet','texture','risks','substitutions','reviewedAt'].map(key => [key,row.querySelector(`[data-key="${key}"]`).value.trim()])
       .concat(['residenceConfirmed','dietOrderConfirmed'].map(key => [key,row.querySelector(`[data-key="${key}"]`).checked]))
   )).filter(row => row.patientLogin);
   return {
-    institutionId:'geronvida', institutionName:document.getElementById('institution-name').value.trim(), organization:'ORG_0002', month:'2027-01',
+    institutionId, institutionName:document.getElementById('institution-name').value.trim(), organization:menu.organization, month,
     status:document.getElementById('menu-status').value, days,
+    monthlyBudget: document.getElementById('monthly-budget').value === '' ? null : Number(document.getElementById('monthly-budget').value),
+    stockCheckedAt: document.getElementById('stock-checked-at').value,
+    foodPlanning: collectFoodPlanning(),
     substitutions:document.getElementById('substitutions').value.trim(), operationalNotes:document.getElementById('operational-notes').value.trim(),
     patientAdaptations,
     review:{nutritionist:document.getElementById('nutritionist').value.trim(),crn:document.getElementById('crn').value.trim(),reviewedAt:document.getElementById('reviewed-at').value,nutrientAnalysisConfirmed:document.getElementById('nutrient-confirmed').checked,allergiesConfirmed:document.getElementById('allergies-confirmed').checked,dietOrdersConfirmed:document.getElementById('orders-confirmed').checked,rosterConfirmed:document.getElementById('roster-confirmed').checked},
@@ -413,9 +557,11 @@ function syncSavedNutrition() {
     });
   });
   updateNutrition();
+  renderFoodPlanning();
 }
 
 function printMealCell(date, key, description) {
+  if (document.getElementById('menu-presentation').value === 'kitchen') return esc(description || 'Preparação pendente');
   const card = [...document.querySelectorAll('.day')].find(day => day.dataset.date === date);
   const editor = card?.querySelector(`[data-technical="${key}"]`);
   const items = [...(editor?.querySelectorAll('.main-items .food-row') || [])];
@@ -423,25 +569,56 @@ function printMealCell(date, key, description) {
   const line = row => `<div class="print-food"><strong>${esc(row.querySelector('[data-food-name]').value || 'Alimento pendente')} · ${esc(row.querySelector('[data-grams]').value || '—')} g</strong><br>${esc(formatNutrients(rowNutrients(row)))}<br><small>${esc(row.querySelector('.food-row-meta')?.textContent || '')}</small></div>`;
   const main = items.length ? items.map(line).join('') : '<em>Composição técnica pendente</em>';
   const alternates = alternatives.length ? `<div class="print-alternatives"><strong>Substituições previstas</strong>${alternatives.map(row => `<p>Para ${esc(row.querySelector('[data-replaces]').selectedOptions[0]?.textContent || 'alimento pendente')}: ${line(row)}</p>`).join('')}</div>` : '';
-  return `${esc(description)}<div class="print-technical">${main}${alternates}<strong>Total: ${esc(formatNutrients(sumRows(items)))}</strong></div>`;
+  return `${esc(description)}<div class="print-technical">${main}${alternates}<strong>Por pessoa: ${esc(formatNutrients(sumRows(items)))}</strong></div>`;
 }
 
 function preparePrint(current) {
   const printView = document.getElementById('print-view');
   printView.innerHTML = '';
+  const selectedView = document.getElementById('menu-view').value;
   for (let start=0; start<current.days.length; start+=7) {
-    const group=current.days.slice(start,start+7);
+    const weekNumber = Math.floor(start / 7) + 1;
+    if (selectedView.startsWith('week-') && selectedView !== `week-${weekNumber}`) continue;
+    const group=current.days.slice(start,start+7).filter(day => selectedView === 'month' || selectedView.startsWith('week-') || selectedView === day.date);
+    if (!group.length) continue;
     const heading=document.createElement('h2');
-    heading.textContent=`Semana ${Math.floor(start/7)+1} · ${group[0].date.slice(8)}/01 a ${group.at(-1).date.slice(8)}/01`;
+    heading.textContent=`${group.length === 1 ? 'Dia' : `Semana ${weekNumber}`} · ${group[0].date.slice(8)}/${group[0].date.slice(5,7)} a ${group.at(-1).date.slice(8)}/${group.at(-1).date.slice(5,7)} · ${document.getElementById('menu-presentation').value === 'kitchen' ? 'Cozinha' : 'Técnico'}`;
     printView.append(heading);
     const table=document.createElement('table');
-    table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/01<br><small>${esc([...document.querySelectorAll('.day')].find(card=>card.dataset.date===day.date)?.querySelector('.day-nutrients')?.textContent || '')}</small></td>${mealKeys.map(key=>`<td>${printMealCell(day.date,key,day[key])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/${esc(day.date.slice(5,7))}<br><small>${document.getElementById('menu-presentation').value === 'kitchen' ? '' : esc([...document.querySelectorAll('.day')].find(card=>card.dataset.date===day.date)?.querySelector('.day-nutrients')?.textContent || '')}</small></td>${mealKeys.map(key=>`<td>${printMealCell(day.date,key,day[key])}<br><small>${esc(day.servings?.[key]?.residents ?? 0)} residentes · ${esc(day.servings?.[key]?.staff ?? 0)} funcionários</small></td>`).join('')}</tr>`).join('')}</tbody>`;
     printView.append(table);
     const note=document.createElement('p');
     note.className='print-note';
     const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão clínica registrada'}[current.status] || current.status;
     note.textContent=`Status: ${statusLabel}. Nutricionista: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. Consistência e porções seguem prescrição individual.`;
     printView.append(note);
+  }
+  if (operations && !dirty) {
+    const period = selectedView === 'month' ? operations.monthly : selectedView.startsWith('week-')
+      ? operations.weekly[Number(selectedView.slice(5)) - 1] : operations.daily.find(day => day.date === selectedView);
+    if (period) {
+      const section = document.createElement('section'); section.className = 'print-operations';
+      const title = document.createElement('h2'); title.textContent = 'Produção, compras e orçamento'; section.append(title);
+      const intro = document.createElement('p');
+      intro.textContent = `${period.residentMeals} refeições de residentes · ${period.staffMeals} refeições da equipe · ${period.adjustments} substituições especiais · Valor dos alimentos: ${period.cost === null ? 'cálculo pendente' : period.cost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} · Compra após estoque: ${period.purchaseCost === null ? 'cálculo pendente' : period.purchaseCost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}.`;
+      if (selectedView === 'month') intro.textContent += ` Inventário conferido em: ${current.stockCheckedAt || 'data pendente'}.`;
+      section.append(intro);
+      const table = document.createElement('table');
+      const header = document.createElement('tr');
+      ['Alimento','Porção total kg','Compra kg','Custo R$','Comprar após estoque kg','Compra R$'].forEach(value => { const cell = document.createElement('th'); cell.textContent = value; header.append(cell); });
+      const head = document.createElement('thead'); head.append(header); table.append(head);
+      const body = document.createElement('tbody');
+      period.foods.forEach(food => {
+        const row = document.createElement('tr');
+        [plannedFoodName(food.foodId),formatNumber(food.edibleGrams / 1000),formatNumber(food.purchaseKg),food.cost === null ? 'Pendente' : food.cost.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),formatNumber(food.toBuyKg),food.purchaseCost === null ? 'Pendente' : food.purchaseCost.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})].forEach(value => {
+          const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+        }); body.append(row);
+      }); table.append(body); section.append(table); printView.append(section);
+    }
+  } else if (dirty) {
+    const pending = document.createElement('p'); pending.className = 'print-note';
+    pending.textContent = 'Quantidades, compras e orçamento pendentes: salve as alterações para atualizar os cálculos.';
+    printView.append(pending);
   }
   for (const [heading,value] of [['Substituições gerais',current.substitutions],['Orientações para execução',current.operationalNotes]]) {
     const section = document.createElement('section');
@@ -460,6 +637,27 @@ function preparePrint(current) {
 }
 
 document.getElementById('add-adaptation').addEventListener('click',()=>{makeAdaptation();markDirty();});
+document.getElementById('apply-audience').addEventListener('click', () => {
+  const residents = Number(document.getElementById('all-residents').value);
+  const staff = Number(document.getElementById('all-staff').value);
+  if (![residents, staff].every(value => Number.isInteger(value) && value >= 0 && value <= 1000)) {
+    setMessage('Informe quantidades inteiras entre 0 e 1000.', true); return;
+  }
+  document.querySelectorAll('[data-servings="residents"]').forEach(input => { input.value = residents; });
+  document.querySelectorAll('[data-servings="staff"]').forEach(input => { input.value = staff; });
+  markDirty();
+});
+document.getElementById('operations-period').addEventListener('change', renderOperations);
+document.getElementById('menu-view').addEventListener('change', applyMenuView);
+document.getElementById('menu-presentation').addEventListener('change', applyMenuView);
+document.getElementById('open-menu').addEventListener('click', () => {
+  const nextInstitution = document.getElementById('open-institution').value.trim().toLowerCase();
+  const nextMonth = document.getElementById('open-month').value;
+  if (!/^[a-z0-9][a-z0-9._-]{2,127}$/.test(nextInstitution) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)) {
+    setMessage('Informe um ID de instituição e um mês válidos.', true); return;
+  }
+  location.href = `./cardapio.html?institution=${encodeURIComponent(nextInstitution)}&month=${encodeURIComponent(nextMonth)}`;
+});
 document.getElementById('check-patients').addEventListener('click',async()=>{
   const status=document.getElementById('patients-status');
   const list=document.getElementById('patients-list');
@@ -467,18 +665,18 @@ document.getElementById('check-patients').addEventListener('click',async()=>{
   list.replaceChildren();
   try {
     await refreshSession();
-    const result=await request('/api/menus/geronvida/patients');
-    if (result.organization!=='ORG_0002' || !Array.isArray(result.patients)) throw new Error('Vínculo institucional incompatível com a ORG_0002.');
+    const result=await request(`/api/menus/${encodeURIComponent(institutionId)}/patients`);
+    if (result.organization!==menu.organization || !Array.isArray(result.patients)) throw new Error('Vínculo institucional incompatível.');
     const registered=new Set(result.patients.map(patient=>patient.login));
     const adapted=new Set([...document.querySelectorAll('.adaptation [data-key="patientLogin"]')].map(input=>input.value.trim()).filter(Boolean));
     const missing=[...registered].filter(login=>!adapted.has(login));
     const absent=[...adapted].filter(login=>!registered.has(login));
-    status.textContent=`${registered.size} pacientes na ORG_0002. ${missing.length} sem adaptação neste cardápio; ${absent.length} adaptações sem cadastro atual. O cadastro não confirma residência na Geronvida.`;
+    status.textContent=`${registered.size} pacientes na ${menu.organization}. ${missing.length} sem adaptação neste cardápio; ${absent.length} adaptações sem cadastro atual. O cadastro não confirma residência na instituição.`;
     const table=document.createElement('table');
     table.className='patients-table';
     const header=document.createElement('thead');
     const headerRow=document.createElement('tr');
-    for (const label of ['Paciente na ORG_0002','Login','Adaptação neste cardápio']) {
+    for (const label of [`Paciente na ${menu.organization}`,'Login','Adaptação neste cardápio']) {
       const cell=document.createElement('th'); cell.textContent=label; headerRow.append(cell);
     }
     header.append(headerRow);
@@ -541,23 +739,30 @@ document.getElementById('save-menu').addEventListener('click',async()=>{
     syncSavedNutrition();
     document.getElementById('save-state').textContent='Salvo no sistema';
     setMessage('Cardápio salvo no sistema.');
+    await loadOperations();
   } catch(error){setMessage(error.message,true);} finally{workspace.inert=false;button.disabled=false;}
 });
 
 async function start() {
   try {
+    if (!/^[a-z0-9][a-z0-9._-]{2,127}$/.test(institutionId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Instituição ou mês inválido.');
+    document.getElementById('open-institution').value = institutionId;
+    document.getElementById('open-month').value = month;
     await refreshSession();
     const saved=await request(endpoint);
     if (!saved.menu) throw new Error('Minuta inicial indisponível.');
     menu=saved.menu;
     revision=menu.revision || '';
     setMessage(saved.source === 'seed'
-      ? 'Minuta inicial carregada. Selecione os alimentos e gramaturas na base da ORG_0002 antes da revisão.'
+      ? 'Minuta inicial carregada. Selecione os alimentos e gramaturas na base da organização antes da revisão.'
       : saved.source === 'legacy_needs_nutrition'
         ? 'O registro anterior não contém alimentos e gramaturas vinculados. Ele foi aberto como minuta; complete a composição técnica e salve.'
+        : saved.source === 'legacy_needs_census'
+          ? 'O registro anterior não contém censo por refeição. Ele foi aberto como minuta; confira residentes e funcionários antes de salvar.'
         : 'Cardápio carregado do sistema.');
     fillForm();
     await loadFoods();
+    await loadOperations();
   } catch(error){setMessage(error.message,true);}
 }
 start();

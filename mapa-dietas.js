@@ -1,5 +1,8 @@
 const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
-const endpoint = '/api/menus/geronvida/2027-01';
+const params = new URLSearchParams(location.search);
+const institutionId = params.get('institution') || 'geronvida';
+const month = params.get('month') || '2027-01';
+const endpoint = `/api/menus/${encodeURIComponent(institutionId)}/${encodeURIComponent(month)}`;
 const mealKeys = ['breakfast','morning','lunch','afternoon','dinner','supper'];
 const mealLabels = ['Café da manhã','Lanche da manhã','Almoço','Lanche da tarde','Jantar','Ceia'];
 const nutrients = [['kcal','kcal'],['carboidratos','Carb. g'],['proteinas','Prot. g'],['gorduras','Lip. g'],['gordurasSaturadas','Sat. g'],['gordurasTrans','Trans g'],['fibras','Fibra g'],['sodio','Sódio mg']];
@@ -54,7 +57,7 @@ function renderResidentList() {
   select.replaceChildren(new Option('Selecione um paciente', ''), ...map.residents.map(residentOption));
   if (selectedLogin && !map.residents.some(row => row.patientLogin === selectedLogin)) selectedLogin = '';
   select.value = selectedLogin;
-  document.getElementById('roster-status').textContent = `${map.residents.length} pacientes no mapa. O cadastro da ORG_0002 não confirma residência na instituição.`;
+  document.getElementById('roster-status').textContent = `${map.residents.length} pacientes no mapa. O cadastro da ${menu.organization} não confirma residência na instituição.`;
   renderResident();
 }
 function renderResident() {
@@ -122,11 +125,23 @@ function dayOfferings(row, day, interactive = false) {
 }
 function renderPatientDay() {
   const row = currentResident();
-  const day = menu?.days.find(item => item.date === selectedDate());
-  if (!row || !day) return;
-  const result = dayOfferings(row, day, true);
-  document.getElementById('patient-day').replaceChildren(result.grid);
-  document.getElementById('patient-day-total').textContent = `Total do dia para ${row.patientName}: ${formatNutrients(result.total)}. Conferir também prescrição, consistência, alergias e ingestão real.`;
+  if (!row || !menu) return;
+  const selection = selectedDate();
+  const days = selection === 'month' ? menu.days : selection.startsWith('week-')
+    ? menu.days.slice((Number(selection.slice(5)) - 1) * 7, Number(selection.slice(5)) * 7)
+    : menu.days.filter(day => day.date === selection);
+  const container = document.getElementById('patient-day'); container.replaceChildren();
+  const totals = [];
+  for (const day of days) {
+    const heading = document.createElement('h3');
+    heading.textContent = new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`));
+    const result = dayOfferings(row, day, true);
+    const total = document.createElement('p'); total.className = 'day-nutrients';
+    total.textContent = `Total do dia: ${formatNutrients(result.total)}`;
+    container.append(heading, result.grid, total);
+    totals.push(result.total);
+  }
+  document.getElementById('patient-day-total').textContent = `Total do período para ${row.patientName}: ${formatNutrients(totals.every(Boolean) ? sumValues(totals) : null)}. Conferir também prescrição, consistência, alergias e ingestão real.`;
 }
 function fillPage() {
   document.getElementById('map-status').value = map.status || 'draft';
@@ -137,7 +152,12 @@ function fillPage() {
   const rosterSelect = document.getElementById('roster-select');
   rosterSelect.replaceChildren(new Option('Selecione pelo nome', ''), ...roster.map(patient => new Option(patient.name, patient.login)));
   const dateSelect = document.getElementById('menu-date');
-  dateSelect.replaceChildren(...menu.days.map(day => new Option(new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`)), day.date)));
+  dateSelect.replaceChildren(new Option('Mês inteiro', 'month'));
+  for (let start = 0; start < menu.days.length; start += 7) {
+    const group = menu.days.slice(start, start + 7);
+    dateSelect.add(new Option(`Semana ${Math.floor(start / 7) + 1} · ${group[0].date.slice(8)} a ${group.at(-1).date.slice(8)}`, `week-${Math.floor(start / 7) + 1}`));
+  }
+  menu.days.forEach(day => dateSelect.add(new Option(new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`)), day.date)));
   dateSelect.value = menu.days[0].date;
   renderResidentList();
   document.getElementById('map-workspace').hidden = false;
@@ -221,9 +241,13 @@ document.getElementById('print-map').addEventListener('click', () => {
   const view = document.getElementById('print-view'); view.replaceChildren();
   const title = document.createElement('h1'); title.textContent = `Mapa de dietas · ${row.patientName}`;
   const details = document.createElement('p'); details.className = 'print-note';
-  details.textContent = `Geronvida · janeiro de 2027 · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
+  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
   view.append(title, details);
-  menu.days.forEach(day => {
+  const selection = selectedDate();
+  const days = selection === 'month' ? menu.days : selection.startsWith('week-')
+    ? menu.days.slice((Number(selection.slice(5)) - 1) * 7, Number(selection.slice(5)) * 7)
+    : menu.days.filter(day => day.date === selection);
+  days.forEach(day => {
     const heading = document.createElement('h2'); heading.textContent = new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`));
     const result = dayOfferings(row, day);
     const total = document.createElement('p'); total.className = 'print-note'; total.textContent = `Total: ${formatNutrients(result.total)}`;
@@ -235,11 +259,18 @@ window.addEventListener('beforeunload', event => { if (dirty) { event.preventDef
 
 async function start() {
   try {
+    if (!/^[a-z0-9][a-z0-9._-]{2,127}$/.test(institutionId) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Instituição ou mês inválido.');
     await refreshSession();
-    const [patients, monthly, result] = await Promise.all([request('/api/menus/geronvida/patients'),request(endpoint),request(`${endpoint}/diet-map`)]);
-    if (patients.organization !== 'ORG_0002' || !Array.isArray(patients.patients) || !monthly.menu || !result.map) throw new Error('Dados institucionais incompletos.');
+    const [patients, monthly, result] = await Promise.all([request(`/api/menus/${encodeURIComponent(institutionId)}/patients`),request(endpoint),request(`${endpoint}/diet-map`)]);
+    if (patients.organization !== monthly.menu?.organization || !Array.isArray(patients.patients) || !monthly.menu || !result.map) throw new Error('Dados institucionais incompletos.');
     roster = patients.patients.sort((a,b) => a.name.localeCompare(b.name,'pt-BR'));
     menu = monthly.menu; map = result.map; revision = map.revision || '';
+    document.getElementById('map-context').textContent = `${menu.institutionName} · ${menu.organization} · ${month}`;
+    document.getElementById('map-patients-title').textContent = `Pacientes da ${menu.organization}`;
+    document.getElementById('map-history').hidden = institutionId !== 'geronvida';
+    document.getElementById('map-import-label').hidden = institutionId !== 'geronvida';
+    document.getElementById('back-to-menu').href = `./cardapio.html?institution=${encodeURIComponent(institutionId)}&month=${encodeURIComponent(month)}`;
+    document.title = `Mapa de dietas · ${menu.institutionName} · OCTN`;
     if (result.source === 'initial' && result.legacyAdaptations?.length) {
       const names = new Map(roster.map(patient => [patient.login, patient.name]));
       map.residents = result.legacyAdaptations.filter(old => names.has(old.patientLogin)).map(old => ({
@@ -249,6 +280,8 @@ async function start() {
       }));
       dirty = true;
       message(`${map.residents.length} adaptações anteriores trazidas para o mapa. Confirme o prontuário e salve o mapa separado.`);
+    } else if (result.source === 'legacy_needs_menu') {
+      message('A revisão anterior foi retirada: confira e aprove o cardápio técnico e o censo antes de revisar este mapa.');
     } else message('Mapa de dietas carregado. Selecione um paciente pelo nome.');
     fillPage();
     if (dirty) document.getElementById('map-save-state').textContent = 'Importação pendente de revisão';
