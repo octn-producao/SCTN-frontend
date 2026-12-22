@@ -42,8 +42,12 @@ treatmentWebForm.addEventListener('submit', async event => {
         organization:document.getElementById('treatmentweb-organization').value.trim(),
         login:document.getElementById('treatmentweb-user').value.trim(), password:password.value }) });
     password.value = '';
-    await connectionStatus();
-    await loadFoods();
+    const connection = await connectionStatus();
+    if (connection.connected) await loadFoods();
+    else {
+      foodCatalog = new Map();
+      document.getElementById('catalog-status').textContent = 'Conecte ao TratamentoWeb para acessar os alimentos.';
+    }
   } catch(error) { password.value = ''; document.getElementById('treatmentweb-status').textContent = error.message; }
   finally { button.disabled = false; }
 });
@@ -798,8 +802,9 @@ async function start() {
           ? 'O registro anterior não contém censo por refeição. Ele foi aberto como minuta; confira residentes e funcionários antes de salvar.'
         : 'Cardápio carregado do sistema.');
     fillForm();
-    await connectionStatus();
-    await loadFoods();
+    const connection = await connectionStatus();
+    if (connection.connected) await loadFoods();
+    else document.getElementById('catalog-status').textContent = 'Conecte ao TratamentoWeb para acessar os alimentos.';
     await loadOperations();
   } catch(error){setMessage(error.message,true);}
 }
