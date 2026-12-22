@@ -710,12 +710,8 @@ async function loadOrganizations() {
     refreshOrganizationSelect();
     const list = document.getElementById("organizations-list");
     if (list) list.innerHTML = organizationsState.length
-      ? organizationsState.map((organization) => {
-        const owner = organization.ownerLogin === authState.username;
-        const membersText = Object.entries(organization.memberRoles || {}).filter(([email]) => email !== organization.ownerEmail).map(([email, role]) => `${email}|${role}`).join("\n");
-        return `<article><strong>${escapeHtml(organization.name)}</strong> · SCTN ${escapeHtml(organization.id)} · TratamentoWeb ${escapeHtml(organization.org_tramentoweb || "não vinculado")}${owner ? " (titular)" : " (membro)"}${owner ? `<form data-organization-members="${escapeAttribute(organization.id)}"><label>Membros autorizados · um por linha: e-mail|staff, editor, patient, family ou viewer<textarea name="members" rows="3" placeholder="pessoa@octn.com.br|staff">${escapeHtml(membersText)}</textarea></label><button class="button button-secondary" type="submit">Salvar acessos</button></form>` : ""}</article>`;
-      }).join("")
-      : "<p>Nenhuma organização cadastrada. Cadastre a Geronvida para vinculá-la aos relatórios.</p>";
+      ? organizationsState.map((organization) => `<article><strong>${escapeHtml(organization.name)}</strong> | SCTN ${escapeHtml(organization.id)} | TratamentoWeb ${escapeHtml(organization.org_tramentoweb || "not linked")}</article>`).join("")
+      : "<p>Nenhuma organizacao cadastrada. Cadastre a Geronvida para vincular aos relatorios.</p>";
     if (status) status.textContent = `${organizationsState.length} organização(ões) acessível(is).`;
   } catch (error) {
     organizationsState = [];
@@ -742,24 +738,6 @@ document.getElementById("organization-create-form")?.addEventListener("submit", 
     if (status) status.textContent = error.message || "Não foi possível cadastrar a organização.";
   } finally {
     button.disabled = false;
-  }
-});
-
-document.getElementById("organizations-list")?.addEventListener("submit", async (event) => {
-  const form = event.target.closest("form[data-organization-members]");
-  if (!form) return;
-  event.preventDefault();
-  const status = document.getElementById("organizations-status");
-  const members = form.elements.members.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
-    const [email, role] = line.split("|").map((part) => part.trim().toLowerCase());
-    return { email, role };
-  });
-  try {
-    await authRequest(`/api/organizations/${encodeURIComponent(form.dataset.organizationMembers)}/members`, { method: "PUT", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ members }) });
-    if (status) status.textContent = "Acessos da organização atualizados.";
-    await loadOrganizations();
-  } catch (error) {
-    if (status) status.textContent = error.message || "Não foi possível atualizar os acessos.";
   }
 });
 
