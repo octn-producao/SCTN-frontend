@@ -42,6 +42,14 @@ Depois, acesse `http://localhost:8080`.
 - O usuário correspondente precisa existir no provedor de identidade configurado
   com autenticação por senha habilitada.
 
+## Cardápio mensal da Geronvida
+
+- Em **Formulários → Cardápio mensal**, a nutricionista autorizada abre a minuta de janeiro de 2027 com 31 dias e seis refeições por dia.
+- O cardápio coletivo e as substituições regionais podem ser editados e impressos. O registro individual fica na área profissional e não aparece na impressão geral.
+- A minuta coletiva é entregue pelo backend após autenticação. O arquivo privado de adaptações está em `../PRIVATE/geronvida-2027-01-adaptacoes.json` e deve ser importado manualmente após conferir censo e prescrições atuais.
+- A consulta ao TratamentoWeb lista pacientes da ORG_0002; ela não determina quem reside hoje na Geronvida. O documento-base menciona 22 residentes e o recorte antigo contém 17 cadastros.
+- O cardápio só passa a existir no Firestore após **Salvar no sistema**. O estado de revisão clínica exige conferência registrada pela nutricionista. A assinatura do documento final continua necessária antes da execução.
+
 ## Publicação
 
 O workflow `.github/workflows/deploy-pages.yml` publica o conteúdo no GitHub

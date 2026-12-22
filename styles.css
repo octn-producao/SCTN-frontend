@@ -2221,6 +2221,7 @@ footer {
 .saved-heading { margin-top: 70px; padding-bottom: 15px; border-bottom: 1px solid #dce2e5; }
 .saved-heading small { color: #727a7f; }
 .form-product-card { display: grid; grid-template-columns: 110px 1fr auto; gap: 34px; align-items: center; padding: 35px; border: 1px solid #dfe5e8; border-top: 4px solid var(--green-500); border-radius: 6px; background: #fff; box-shadow: 0 14px 35px rgba(20,42,62,.06); }
+.form-product-card[hidden] { display: none; }
 .product-icon { display: grid; width: 90px; height: 90px; place-items: center; border-radius: 8px; background: #eaf4eb; color: var(--green-600); font: 800 1rem "Manrope", sans-serif; letter-spacing: .08em; }
 .product-tag { color: var(--green-600); font-size: .68rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .form-product-card h3 { margin: 6px 0; color: #171717; font: 700 1.35rem "Manrope", sans-serif; }

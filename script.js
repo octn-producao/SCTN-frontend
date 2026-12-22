@@ -395,6 +395,8 @@ function updateAuthUI() {
     : "Menu interno liberado.";
   const newReportButton = document.getElementById("new-ilpi");
   if (newReportButton) newReportButton.hidden = !isNutritionist();
+  const menuCard = document.getElementById("monthly-menu-card");
+  if (menuCard) menuCard.hidden = !isNutritionist();
 }
 
 function closeHeaderPopover(buttonId, popoverId) {
