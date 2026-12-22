@@ -530,7 +530,7 @@ function fillForm() {
   dirty = false;
   workspace.hidden = false;
   document.getElementById('save-menu').disabled = false;
-  document.getElementById('print-menu').disabled = false;
+  for (const id of ['print-day','print-week','print-month']) document.getElementById(id).disabled = false;
 }
 
 function applyMenuView() {
@@ -613,52 +613,75 @@ function printMealCell(date, key, description) {
   return `${esc(description)}<div class="print-technical">${main}${alternates}<strong>Por pessoa: ${esc(formatNutrients(sumRows(items)))}</strong></div>`;
 }
 
-function preparePrint(current) {
+function preparePrint(current, scope) {
   const printView = document.getElementById('print-view');
   printView.innerHTML = '';
   const selectedView = document.getElementById('menu-view').value;
-  for (let start=0; start<current.days.length; start+=7) {
-    const weekNumber = Math.floor(start / 7) + 1;
-    if (selectedView.startsWith('week-') && selectedView !== `week-${weekNumber}`) continue;
-    const group=current.days.slice(start,start+7).filter(day => selectedView === 'month' || selectedView.startsWith('week-') || selectedView === day.date);
-    if (!group.length) continue;
-    const heading=document.createElement('h2');
-    heading.textContent=`${group.length === 1 ? 'Dia' : `Semana ${weekNumber}`} · ${group[0].date.slice(8)}/${group[0].date.slice(5,7)} a ${group.at(-1).date.slice(8)}/${group.at(-1).date.slice(5,7)} · ${document.getElementById('menu-presentation').value === 'kitchen' ? 'Cozinha' : 'Técnico'}`;
-    printView.append(heading);
-    const table=document.createElement('table');
-    table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/${esc(day.date.slice(5,7))}<br><small>${document.getElementById('menu-presentation').value === 'kitchen' ? '' : esc([...document.querySelectorAll('.day')].find(card=>card.dataset.date===day.date)?.querySelector('.day-nutrients')?.textContent || '')}</small></td>${mealKeys.map(key=>`<td>${printMealCell(day.date,key,day[key])}<br><small>${esc(day.servings?.[key]?.residents ?? 0)} residentes · ${esc(day.servings?.[key]?.staff ?? 0)} funcionários</small></td>`).join('')}</tr>`).join('')}</tbody>`;
-    printView.append(table);
-    const note=document.createElement('p');
-    note.className='print-note';
-    const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão clínica registrada'}[current.status] || current.status;
-    note.textContent=`Status: ${statusLabel}. Nutricionista: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. Consistência e porções seguem prescrição individual.`;
-    printView.append(note);
-  }
+  const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedView) ? selectedView : '';
+  const selectedWeek = selectedView.startsWith('week-') ? Number(selectedView.slice(5))
+    : selectedDate ? Math.floor(current.days.findIndex(day => day.date === selectedDate) / 7) + 1 : 1;
+  const dayIndex = selectedDate ? current.days.findIndex(day => day.date === selectedDate)
+    : selectedView.startsWith('week-') ? (selectedWeek - 1) * 7 : 0;
+  const start = scope === 'month' ? 0 : scope === 'week' ? (selectedWeek - 1) * 7
+    : Math.max(0, dayIndex);
+  const group = scope === 'month' ? current.days : current.days.slice(start, scope === 'week' ? start + 7 : start + 1);
+  const first = group[0];
+  if (!first) return;
+  const period = scope === 'month' ? operations?.monthly : scope === 'week' ? operations?.weekly[selectedWeek - 1]
+    : operations?.daily.find(day => day.date === first.date);
+  const heading=document.createElement('h2');
+  const label=scope === 'day' ? `Folha diária · ${first.date.slice(8)}/${first.date.slice(5,7)}/${first.date.slice(0,4)}`
+    : scope === 'week' ? `Folha semanal · Semana ${selectedWeek} · ${first.date.slice(8)}/${first.date.slice(5,7)} a ${group.at(-1).date.slice(8)}/${group.at(-1).date.slice(5,7)}`
+    : `Folha mensal · ${new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${current.month}-01T12:00:00Z`))}`;
+  heading.textContent=`${label} · ${document.getElementById('menu-presentation').value === 'kitchen' ? 'Cozinha' : 'Técnico'}`;
+  printView.append(heading);
+  const table=document.createElement('table');
+  table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/${esc(day.date.slice(5,7))}<br><small>${document.getElementById('menu-presentation').value === 'kitchen' ? '' : esc([...document.querySelectorAll('.day')].find(card=>card.dataset.date===day.date)?.querySelector('.day-nutrients')?.textContent || '')}</small></td>${mealKeys.map(key=>`<td>${printMealCell(day.date,key,day[key])}<br><small>${esc(day.servings?.[key]?.residents ?? 0)} residentes · ${esc(day.servings?.[key]?.staff ?? 0)} funcionários · ${esc((day.servings?.[key]?.residents ?? 0)+(day.servings?.[key]?.staff ?? 0))} porções</small></td>`).join('')}</tr>`).join('')}</tbody>`;
+  printView.append(table);
+  const statusNote=document.createElement('p');
+  statusNote.className='print-note';
+  const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão clínica registrada'}[current.status] || current.status;
+  statusNote.textContent=`Status: ${statusLabel}. Nutricionista: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. O censo indica porções totais por refeição.`;
+  printView.append(statusNote);
   if (operations && !dirty) {
-    const period = selectedView === 'month' ? operations.monthly : selectedView.startsWith('week-')
-      ? operations.weekly[Number(selectedView.slice(5)) - 1] : operations.daily.find(day => day.date === selectedView);
     if (period) {
       const section = document.createElement('section'); section.className = 'print-operations';
-      const title = document.createElement('h2'); title.textContent = 'Produção, compras e orçamento'; section.append(title);
+      const title = document.createElement('h2'); title.textContent = scope === 'day' ? 'Alimentos e quantidades para preparar hoje'
+        : scope === 'week' ? 'Base de alimentos e quantidades da semana' : 'Base de alimentos e quantidades do mês'; section.append(title);
       const intro = document.createElement('p');
-      intro.textContent = `${period.residentMeals} refeições de residentes · ${period.staffMeals} refeições da equipe · ${period.adjustments} substituições especiais · Valor dos alimentos: ${period.cost === null ? 'cálculo pendente' : period.cost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} · Compra após estoque: ${period.purchaseCost === null ? 'cálculo pendente' : period.purchaseCost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}.`;
-      if (selectedView === 'month') intro.textContent += ` Inventário conferido em: ${current.stockCheckedAt || 'data pendente'}.`;
+      intro.textContent = `${period.residentMeals} porções de residentes · ${period.staffMeals} porções da equipe · ${period.adjustments} substituições aplicadas. `
+        + (period.unmappedMeals ? `${period.unmappedMeals} refeição(ões) sem alimentos e gramaturas: o total de produção está incompleto. ` : '')
+        + (period.missingCensus ? `${period.missingCensus} censos pendentes. ` : '')
+        + `Peso comestível calculado por alimento, com rendimento de compra quando informado.`;
+      if (scope === 'month') intro.textContent += ` Inventário conferido em: ${current.stockCheckedAt || 'data pendente'}.`;
       section.append(intro);
       const table = document.createElement('table');
       const header = document.createElement('tr');
-      ['Alimento','Porção total kg','Compra kg','Custo R$','Comprar após estoque kg','Compra R$'].forEach(value => { const cell = document.createElement('th'); cell.textContent = value; header.append(cell); });
+      ['Alimento da base','Peso comestível kg','Quantidade de compra kg','Rendimento %','Estoque disponível kg'].forEach(value => { const cell = document.createElement('th'); cell.textContent = value; header.append(cell); });
       const head = document.createElement('thead'); head.append(header); table.append(head);
       const body = document.createElement('tbody');
       period.foods.forEach(food => {
         const row = document.createElement('tr');
-        [plannedFoodName(food.foodId),formatNumber(food.edibleGrams / 1000),formatNumber(food.purchaseKg),food.cost === null ? 'Pendente' : food.cost.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),formatNumber(food.toBuyKg),food.purchaseCost === null ? 'Pendente' : food.purchaseCost.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})].forEach(value => {
+        [plannedFoodName(food.foodId),formatNumber(food.edibleGrams / 1000),formatNumber(food.purchaseKg),`${formatNumber(food.yieldPercent)}%`,formatNumber(food.availableStockKg)].forEach(value => {
           const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
         }); body.append(row);
-      }); table.append(body); section.append(table); printView.append(section);
+      });
+      if (!period.foods.length) {
+        const row=document.createElement('tr'); const cell=document.createElement('td'); cell.colSpan=5;
+        cell.textContent='Quantidade pendente. Cadastre os alimentos da base e a gramatura comestível por pessoa em cada refeição.';
+        row.append(cell); body.append(row);
+      }
+      table.append(body); section.append(table);
+      if (period.foods.length) {
+        const prices=document.createElement('p');
+        prices.textContent=`Custo dos alimentos: ${period.cost === null ? 'pendente' : period.cost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} · Compra após estoque: ${period.purchaseCost === null ? 'pendente' : period.purchaseCost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}.`;
+        section.append(prices);
+      }
+      printView.append(section);
     }
-  } else if (dirty) {
+  } else if (dirty || !operations) {
     const pending = document.createElement('p'); pending.className = 'print-note';
-    pending.textContent = 'Quantidades, compras e orçamento pendentes: salve as alterações para atualizar os cálculos.';
+    pending.textContent = dirty ? 'Quantidades pendentes: salve as alterações para atualizar os cálculos.' : 'Quantidades pendentes: aguardando o cálculo operacional do cardápio.';
     printView.append(pending);
   }
   for (const [heading,value] of [['Substituições gerais',current.substitutions],['Orientações para execução',current.operationalNotes]]) {
@@ -764,7 +787,9 @@ workspace.addEventListener('change',markDirty);
 workspace.addEventListener('input',event => updateNutrition(event.target));
 workspace.addEventListener('change',event => updateNutrition(event.target));
 window.addEventListener('beforeunload',(event)=>{if(dirty){event.preventDefault();event.returnValue='';}});
-document.getElementById('print-menu').addEventListener('click',()=>{preparePrint(collect());window.print();});
+for (const [id,scope] of [['print-day','day'],['print-week','week'],['print-month','month']]) {
+  document.getElementById(id).addEventListener('click',()=>{preparePrint(collect(),scope);window.print();});
+}
 document.getElementById('save-menu').addEventListener('click',async()=>{
   const button=document.getElementById('save-menu');
   const submitted=collect();
