@@ -1,0 +1,11 @@
+.select-action{display:flex;align-items:end}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.section-heading h2{margin:0 0 15px}
+.patient-meal .meal-description{margin:0 10px;color:#526776;font-size:12px;line-height:1.4}
+.patient-food{display:grid;gap:5px;margin:3px 10px;padding:8px;border:1px solid #dbe3ef;border-left:4px solid #1a237e;border-radius:8px;background:#f8fafc;font-size:12px}
+.patient-food small{font-size:11px;line-height:1.4;color:#526776}
+.patient-food label{margin-top:4px;font-size:11px}
+#resident-workspace .meals{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:1100px){#resident-workspace .meals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){#resident-workspace .meals{grid-template-columns:1fr}}
+@media print{#print-view h1{font-size:23px;color:#0a3157}#print-view h2{break-before:auto;margin-top:8mm}#print-view .meals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#print-view .meal-card{break-inside:avoid}#print-view .patient-food{font-size:10px;padding:5px}#print-view .patient-food small{font-size:9px}#print-view .meal-description{font-size:9px}#print-view .print-note{line-height:1.45}}

@@ -1,0 +1,257 @@
+const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
+const endpoint = '/api/menus/geronvida/2027-01';
+const mealKeys = ['breakfast','morning','lunch','afternoon','dinner','supper'];
+const mealLabels = ['Café da manhã','Lanche da manhã','Almoço','Lanche da tarde','Jantar','Ceia'];
+const nutrients = [['kcal','kcal'],['carboidratos','Carb. g'],['proteinas','Prot. g'],['gorduras','Lip. g'],['gordurasSaturadas','Sat. g'],['gordurasTrans','Trans g'],['fibras','Fibra g'],['sodio','Sódio mg']];
+let csrfToken = '', sessionLogin = '', revision = '', dirty = false;
+let map = null, menu = null, roster = [], selectedLogin = '';
+
+function message(value, error = false) {
+  const element = document.getElementById('map-message');
+  element.textContent = value;
+  element.style.color = error ? '#a13025' : '#15566a';
+}
+async function request(path, options = {}) {
+  if (!apiUrl) throw new Error('API do SCTN não configurada.');
+  const response = await fetch(`${apiUrl}${path}`, { method: options.method || 'GET', credentials: 'include', cache: 'no-store',
+    headers: { Accept: 'application/json', ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) }, body: options.body });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Falha ao comunicar com o servidor.');
+  return data;
+}
+async function refreshSession() {
+  const session = await request('/api/auth/session');
+  if (!session.authenticated || session.user?.cargo !== 'nutricionista') throw new Error('Entre com uma conta de nutricionista na área profissional.');
+  if (sessionLogin && sessionLogin !== session.user.username) throw new Error('A sessão profissional mudou. Entre novamente.');
+  sessionLogin = session.user.username;
+  csrfToken = session.csrfToken || '';
+}
+function formatNumber(value) { return value === null || value === undefined ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+function formatNutrients(value) { return value ? nutrients.map(([key,label]) => `${label}: ${formatNumber(value[key])}`).join(' · ') : 'Composição técnica pendente'; }
+function sumValues(values) {
+  if (!values.length) return null;
+  return Object.fromEntries(nutrients.map(([key]) => [key, values.every(value => value && value[key] !== null && value[key] !== undefined)
+    ? Math.round((values.reduce((sum, value) => sum + value[key], 0) + Number.EPSILON) * 100) / 100 : null]));
+}
+function currentResident() { return map?.residents.find(row => row.patientLogin === selectedLogin) || null; }
+function selectedDate() { return document.getElementById('menu-date').value; }
+function markDirty() {
+  if (map?.status === 'approved') {
+    map.status = 'draft';
+    document.getElementById('map-status').value = 'draft';
+    document.getElementById('map-reviewed-at').value = '';
+    map.review.reviewedAt = '';
+    const resident = currentResident();
+    if (resident) { resident.dietOrderConfirmed = false; resident.allergiesConfirmed = false; resident.swallowingConfirmed = false; resident.reviewedAt = ''; renderResident(); }
+    message('A revisão foi retirada após a alteração. Confira novamente antes de aprovar.');
+  }
+  dirty = true;
+  document.getElementById('map-save-state').textContent = 'Alterações não salvas';
+}
+function residentOption(row) { const option = document.createElement('option'); option.value = row.patientLogin; option.textContent = row.patientName; return option; }
+function renderResidentList() {
+  const select = document.getElementById('resident-select');
+  select.replaceChildren(new Option('Selecione um paciente', ''), ...map.residents.map(residentOption));
+  if (selectedLogin && !map.residents.some(row => row.patientLogin === selectedLogin)) selectedLogin = '';
+  select.value = selectedLogin;
+  document.getElementById('roster-status').textContent = `${map.residents.length} pacientes no mapa. O cadastro da ORG_0002 não confirma residência na instituição.`;
+  renderResident();
+}
+function renderResident() {
+  const row = currentResident();
+  const workspace = document.getElementById('resident-workspace');
+  workspace.hidden = !row;
+  if (!row) return;
+  document.getElementById('resident-title').textContent = `${row.patientName} · dieta individual`;
+  document.querySelectorAll('[data-resident]').forEach(input => {
+    const key = input.dataset.resident;
+    if (input.type === 'checkbox') input.checked = row[key] === true;
+    else input.value = row[key] || '';
+  });
+  renderPatientDay();
+}
+function getAdjustment(row, date, meal, foodId) {
+  return row.adjustments.find(item => item.date === date && item.meal === meal && item.replacesFoodId === foodId);
+}
+function selectedFood(row, date, mealKey, item, alternatives) {
+  const adjustment = getAdjustment(row, date, mealKey, item.foodId);
+  return alternatives.find(alt => alt.foodId === adjustment?.foodId && alt.grams === adjustment?.grams) || item;
+}
+function dayOfferings(row, day, interactive = false) {
+  const grid = document.createElement('div'); grid.className = 'meals';
+  const selectedNutrients = [];
+  let complete = true;
+  mealKeys.forEach((key, index) => {
+    const card = document.createElement('section'); card.className = 'meal-card patient-meal';
+    const heading = document.createElement('h4'); heading.textContent = mealLabels[index]; card.append(heading);
+    const description = document.createElement('p'); description.className = 'meal-description'; description.textContent = day[key] || ''; card.append(description);
+    const technical = day.technical?.[key];
+    if (!technical?.items?.length) {
+      complete = false;
+      const pending = document.createElement('p'); pending.className = 'meal-description'; pending.textContent = 'Alimentos e gramaturas pendentes no cardápio técnico.'; card.append(pending);
+    } else technical.items.forEach(item => {
+      const alternatives = (technical.alternatives || []).filter(alt => alt.replacesFoodId === item.foodId);
+      const chosen = selectedFood(row, day.date, key, item, alternatives);
+      selectedNutrients.push(chosen.nutrients || null);
+      const food = document.createElement('div'); food.className = 'patient-food';
+      const title = document.createElement('strong'); title.textContent = `${chosen.foodName || chosen.foodId} · ${formatNumber(chosen.grams)} g`;
+      const detail = document.createElement('small'); detail.textContent = formatNutrients(chosen.nutrients);
+      food.append(title, detail);
+      if (interactive && alternatives.length) {
+        const label = document.createElement('label'); label.textContent = `Opção para ${item.foodName || item.foodId}`;
+        const select = document.createElement('select');
+        select.add(new Option(`${item.foodName || item.foodId} · ${formatNumber(item.grams)} g (padrão)`, ''));
+        alternatives.forEach((alt, altIndex) => select.add(new Option(`${alt.foodName || alt.foodId} · ${formatNumber(alt.grams)} g`, String(altIndex))));
+        const selectedIndex = alternatives.findIndex(alt => alt.foodId === chosen.foodId && alt.grams === chosen.grams);
+        select.value = chosen === item ? '' : String(selectedIndex);
+        select.addEventListener('change', () => {
+          row.adjustments = row.adjustments.filter(adjustment => !(adjustment.date === day.date && adjustment.meal === key && adjustment.replacesFoodId === item.foodId));
+          if (select.value !== '') {
+            const alt = alternatives[Number(select.value)];
+            row.adjustments.push({ date: day.date, meal: key, replacesFoodId: item.foodId, foodId: alt.foodId, grams: alt.grams, note: '' });
+          }
+          markDirty(); renderPatientDay();
+        });
+        label.append(select); food.append(label);
+      }
+      card.append(food);
+    });
+    grid.append(card);
+  });
+  return { grid, total: complete ? sumValues(selectedNutrients) : null };
+}
+function renderPatientDay() {
+  const row = currentResident();
+  const day = menu?.days.find(item => item.date === selectedDate());
+  if (!row || !day) return;
+  const result = dayOfferings(row, day, true);
+  document.getElementById('patient-day').replaceChildren(result.grid);
+  document.getElementById('patient-day-total').textContent = `Total do dia para ${row.patientName}: ${formatNutrients(result.total)}. Conferir também prescrição, consistência, alergias e ingestão real.`;
+}
+function fillPage() {
+  document.getElementById('map-status').value = map.status || 'draft';
+  document.getElementById('map-nutritionist').value = map.review?.nutritionist || '';
+  document.getElementById('map-crn').value = map.review?.crn || '';
+  document.getElementById('map-reviewed-at').value = map.review?.reviewedAt || '';
+  document.getElementById('map-save-state').textContent = revision ? 'Salvo no sistema' : 'Minuta inicial';
+  const rosterSelect = document.getElementById('roster-select');
+  rosterSelect.replaceChildren(new Option('Selecione pelo nome', ''), ...roster.map(patient => new Option(patient.name, patient.login)));
+  const dateSelect = document.getElementById('menu-date');
+  dateSelect.replaceChildren(...menu.days.map(day => new Option(new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`)), day.date)));
+  dateSelect.value = menu.days[0].date;
+  renderResidentList();
+  document.getElementById('map-workspace').hidden = false;
+  document.getElementById('save-map').disabled = false;
+  document.getElementById('print-map').disabled = false;
+}
+document.getElementById('resident-select').addEventListener('change', event => { selectedLogin = event.target.value; renderResident(); });
+document.getElementById('menu-date').addEventListener('change', renderPatientDay);
+document.getElementById('add-resident').addEventListener('click', () => {
+  const login = document.getElementById('roster-select').value;
+  const patient = roster.find(item => item.login === login);
+  if (!patient) return message('Selecione um paciente cadastrado.', true);
+  if (map.residents.some(row => row.patientLogin === login)) { selectedLogin = login; renderResidentList(); return; }
+  map.residents.push({ patientLogin: login, patientName: patient.name, comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] });
+  map.residents.sort((a,b) => a.patientName.localeCompare(b.patientName,'pt-BR'));
+  selectedLogin = login; markDirty(); renderResidentList();
+});
+document.getElementById('import-clinical').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    if (file.size > 100_000) throw new Error('Arquivo clínico excede 100 kB.');
+    const records = JSON.parse(await file.text());
+    if (!Array.isArray(records) || records.length > 100 || records.some(record => !record || typeof record.patientLogin !== 'string')) throw new Error('Arquivo clínico inválido.');
+    const names = new Map(roster.map(patient => [patient.login, patient.name]));
+    let included = 0;
+    for (const old of records) {
+      if (!names.has(old.patientLogin)) continue;
+      let row = map.residents.find(resident => resident.patientLogin === old.patientLogin);
+      if (!row) {
+        row = { patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] };
+        map.residents.push(row);
+      }
+      for (const key of ['specialDiet','texture','risks','substitutions']) if (!row[key] && typeof old[key] === 'string') row[key] = old[key].slice(0, key === 'substitutions' ? 1000 : key === 'risks' ? 600 : key === 'specialDiet' ? 500 : 120);
+      row.residenceConfirmed = false;
+      row.dietOrderConfirmed = false;
+      row.allergiesConfirmed = false;
+      row.swallowingConfirmed = false;
+      row.reviewedAt = '';
+      included += 1;
+    }
+    map.residents.sort((a,b) => a.patientName.localeCompare(b.patientName,'pt-BR'));
+    markDirty(); renderResidentList();
+    message(`${included} registros históricos associados ao cadastro atual. Confira residência, prontuário e prescrição antes de salvar ou usar.`);
+  } catch (error) { message(error.message, true); }
+  finally { event.target.value = ''; }
+});
+document.getElementById('remove-resident').addEventListener('click', () => {
+  if (!selectedLogin) return;
+  map.residents = map.residents.filter(row => row.patientLogin !== selectedLogin);
+  selectedLogin = ''; markDirty(); renderResidentList();
+});
+document.querySelectorAll('[data-resident]').forEach(input => {
+  input.addEventListener(input.type === 'checkbox' ? 'change' : 'input', () => {
+    const row = currentResident(); if (!row) return;
+    row[input.dataset.resident] = input.type === 'checkbox' ? input.checked : input.value;
+    markDirty();
+  });
+});
+for (const [id,key] of [['map-status','status'],['map-nutritionist','nutritionist'],['map-crn','crn'],['map-reviewed-at','reviewedAt']]) {
+  document.getElementById(id).addEventListener(id === 'map-status' ? 'change' : 'input', event => {
+    if (key === 'status') map.status = event.target.value;
+    else map.review[key] = event.target.value;
+    if (key !== 'status') markDirty(); else { dirty = true; document.getElementById('map-save-state').textContent = 'Alterações não salvas'; }
+  });
+}
+document.getElementById('save-map').addEventListener('click', async () => {
+  const button = document.getElementById('save-map'); button.disabled = true;
+  message('Salvando mapa de dietas…');
+  try {
+    await refreshSession();
+    const result = await request(`${endpoint}/diet-map`, { method:'PUT', headers:{'X-OCTN-CSRF':csrfToken}, body:JSON.stringify({ map, revision }) });
+    map = result.map; revision = map.revision || ''; dirty = false;
+    document.getElementById('map-save-state').textContent = 'Salvo no sistema';
+    message('Mapa de dietas salvo no sistema.'); renderResidentList();
+  } catch (error) { message(error.message, true); } finally { button.disabled = false; }
+});
+document.getElementById('print-map').addEventListener('click', () => {
+  const row = currentResident();
+  if (!row) return message('Selecione um paciente para imprimir.', true);
+  const view = document.getElementById('print-view'); view.replaceChildren();
+  const title = document.createElement('h1'); title.textContent = `Mapa de dietas · ${row.patientName}`;
+  const details = document.createElement('p'); details.className = 'print-note';
+  details.textContent = `Geronvida · janeiro de 2027 · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
+  view.append(title, details);
+  menu.days.forEach(day => {
+    const heading = document.createElement('h2'); heading.textContent = new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${day.date}T12:00:00Z`));
+    const result = dayOfferings(row, day);
+    const total = document.createElement('p'); total.className = 'print-note'; total.textContent = `Total: ${formatNutrients(result.total)}`;
+    view.append(heading, result.grid, total);
+  });
+  window.print();
+});
+window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+
+async function start() {
+  try {
+    await refreshSession();
+    const [patients, monthly, result] = await Promise.all([request('/api/menus/geronvida/patients'),request(endpoint),request(`${endpoint}/diet-map`)]);
+    if (patients.organization !== 'ORG_0002' || !Array.isArray(patients.patients) || !monthly.menu || !result.map) throw new Error('Dados institucionais incompletos.');
+    roster = patients.patients.sort((a,b) => a.name.localeCompare(b.name,'pt-BR'));
+    menu = monthly.menu; map = result.map; revision = map.revision || '';
+    if (result.source === 'initial' && result.legacyAdaptations?.length) {
+      const names = new Map(roster.map(patient => [patient.login, patient.name]));
+      map.residents = result.legacyAdaptations.filter(old => names.has(old.patientLogin)).map(old => ({
+        patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), comorbidities:'', specialDiet:old.specialDiet || '',
+        texture:old.texture || '', liquidsTexture:'', allergies:'', risks:old.risks || '', substitutions:old.substitutions || '', hydration:'',
+        reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[],
+      }));
+      dirty = true;
+      message(`${map.residents.length} adaptações anteriores trazidas para o mapa. Confirme o prontuário e salve o mapa separado.`);
+    } else message('Mapa de dietas carregado. Selecione um paciente pelo nome.');
+    fillPage();
+    if (dirty) document.getElementById('map-save-state').textContent = 'Importação pendente de revisão';
+  } catch (error) { message(error.message, true); }
+}
+start();

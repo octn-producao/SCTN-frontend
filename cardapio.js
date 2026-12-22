@@ -9,6 +9,12 @@ let menu = null;
 let revision = '';
 let dirty = false;
 let sessionLogin = '';
+const nutrientFields = [
+  ['kcal','kcal'], ['carboidratos','Carb. g'], ['proteinas','Prot. g'], ['gorduras','Lip. g'],
+  ['gordurasSaturadas','Sat. g'], ['gordurasTrans','Trans g'], ['fibras','Fibra g'], ['sodio','Sódio mg'],
+];
+let foodCatalog = new Map();
+let pickingRow = null;
 
 function setMessage(value, failed = false) {
   message.textContent = value;
@@ -46,13 +52,207 @@ function esc(value) {
   return String(value || '').replace(/[&<>"']/g, item => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[item]));
 }
 
+function foodDisplay(food) { return food.nome; }
+function formatNumber(value) { return value === null || value === undefined ? '—' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+function formatNutrients(values) {
+  if (!values) return 'Composição pendente';
+  return nutrientFields.map(([key,label]) => `${label}: ${formatNumber(values[key])}`).join(' · ');
+}
+function rowFoodId(row) {
+  return row.dataset.foodId || '';
+}
+function rowData(row) {
+  const foodId = rowFoodId(row);
+  const grams = Number(row.querySelector('[data-grams]').value);
+  const result = { foodId, grams };
+  if (row.dataset.alternative === 'true') result.replacesFoodId = row.querySelector('[data-replaces]').value;
+  return result;
+}
+function rowNutrients(row) {
+  const line = rowData(row);
+  if (!dirty && row.dataset.snapshotFoodId === line.foodId && Number(row.dataset.snapshotGrams) === line.grams && row.dataset.snapshotNutrients) {
+    return JSON.parse(row.dataset.snapshotNutrients);
+  }
+  const food = foodCatalog.get(line.foodId);
+  if (!food || !Number.isFinite(line.grams) || line.grams <= 0) return null;
+  return Object.fromEntries(nutrientFields.map(([key]) => [key, food.nutrientsPer100g[key] === null
+    ? null : Math.round((food.nutrientsPer100g[key] * line.grams / 100 + Number.EPSILON) * 100) / 100]));
+}
+function sumRows(rows) {
+  if (!rows.length) return null;
+  const values = rows.map(rowNutrients);
+  if (values.some(value => !value)) return null;
+  return Object.fromEntries(nutrientFields.map(([key]) => [key, values.every(value => value[key] !== null)
+    ? Math.round((values.reduce((sum,value) => sum + value[key], 0) + Number.EPSILON) * 100) / 100 : null]));
+}
+function updateNutrition(target) {
+  const day = target?.closest?.('.day');
+  const cards = target ? (day ? [day] : []) : document.querySelectorAll('.day');
+  cards.forEach(card => {
+    const dailyRows = [];
+    card.querySelectorAll('.meal-editor').forEach(editor => {
+      const mainRows = [...editor.querySelectorAll('.main-items .food-row')];
+      dailyRows.push(...mainRows);
+      const ids = mainRows.map(row => ({ id: rowFoodId(row), name: row.querySelector('[data-food-name]').value.trim() })).filter(item => item.id);
+      editor.querySelectorAll('.alternative-items .food-row').forEach(row => {
+        const select = row.querySelector('[data-replaces]');
+        const chosen = select.dataset.pendingValue || select.value;
+        select.replaceChildren(new Option('Substitui…', ''));
+        ids.forEach(item => select.add(new Option(item.name, item.id)));
+        select.value = chosen;
+        if (select.value !== chosen) select.value = '';
+        delete select.dataset.pendingValue;
+      });
+      editor.querySelectorAll('.food-row').forEach(row => { row.querySelector('.food-row-nutrients').textContent = formatNutrients(rowNutrients(row)); });
+      editor.querySelector('.meal-nutrients').textContent = `Total da refeição: ${formatNutrients(sumRows(mainRows))}`;
+    });
+    const complete = [...card.querySelectorAll('.meal-editor')].every(editor => editor.querySelector('.main-items .food-row'));
+    card.querySelector('.day-nutrients').textContent = `Total do dia: ${formatNutrients(complete ? sumRows(dailyRows) : null)}`;
+  });
+}
+function addFoodRow(editor, line = {}, alternative = false) {
+  const row = document.createElement('div');
+  row.className = 'food-row';
+  row.dataset.alternative = String(alternative);
+  row.dataset.foodId = line.foodId || '';
+  if (line.nutrients) {
+    row.dataset.snapshotFoodId = line.foodId;
+    row.dataset.snapshotGrams = line.grams;
+    row.dataset.snapshotNutrients = JSON.stringify(line.nutrients);
+    row.dataset.snapshotPer100g = JSON.stringify(line.nutrientsPer100g || {});
+  }
+  const foodLabel = document.createElement('label');
+  foodLabel.textContent = alternative ? 'Alimento substituto' : 'Alimento / ingrediente';
+  const input = document.createElement('input');
+  input.dataset.foodName = 'true';
+  input.readOnly = true;
+  input.placeholder = 'Selecione na base da ORG_0002';
+  input.value = foodCatalog.get(line.foodId) ? foodDisplay(foodCatalog.get(line.foodId)) : (line.foodName || '');
+  foodLabel.append(input);
+  const choose = document.createElement('button');
+  choose.type = 'button'; choose.textContent = 'Selecionar alimento';
+  choose.addEventListener('click', () => openFoodPicker(row));
+  const gramsLabel = document.createElement('label');
+  gramsLabel.textContent = 'Porção comestível (g)';
+  const grams = document.createElement('input');
+  grams.type = 'number'; grams.min = '0.1'; grams.max = '5000'; grams.step = '0.1'; grams.dataset.grams = 'true';
+  grams.value = line.grams ?? '';
+  gramsLabel.append(grams);
+  row.append(foodLabel, choose, gramsLabel);
+  if (alternative) {
+    const replaceLabel = document.createElement('label');
+    replaceLabel.textContent = 'Substitui qual alimento?';
+    const replace = document.createElement('select');
+    replace.dataset.replaces = 'true';
+    replace.add(new Option('Substitui…', ''));
+    replace.dataset.pendingValue = line.replacesFoodId || '';
+    replaceLabel.append(replace);
+    row.append(replaceLabel);
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button'; remove.textContent = 'Remover';
+  remove.addEventListener('click', () => { row.remove(); markDirty(); updateNutrition(); });
+  row.append(remove);
+  const nutrients = document.createElement('small');
+  nutrients.className = 'food-row-nutrients';
+  row.append(nutrients);
+  const meta = document.createElement('small');
+  meta.className = 'food-row-meta';
+  const food = foodCatalog.get(line.foodId);
+  meta.textContent = food ? `Base: ${food.fonte || 'não informada'}${food.codigoTaco ? ` · TACO ${food.codigoTaco}` : ''} · ${food.referencia || 'sem referência'} · ${food.categoria || 'sem categoria'} · ${food.unidadePadrao || 'sem unidade'} (${formatNumber(food.gramasPorUnidade)} g/unid.)` : (line.source ? `Base: ${line.source} · ${line.reference || 'sem referência'}` : 'Selecione um alimento cadastrado.');
+  row.append(meta);
+  editor.querySelector(alternative ? '.alternative-items' : '.main-items').append(row);
+}
+function technicalEditor(key, technical = {}) {
+  const editor = document.createElement('div');
+  editor.className = 'meal-editor';
+  editor.dataset.technical = key;
+  const main = document.createElement('div'); main.className = 'main-items';
+  const alternatives = document.createElement('div'); alternatives.className = 'alternative-items';
+  const mainTitle = document.createElement('strong'); mainTitle.className = 'technical-heading'; mainTitle.textContent = 'Alimentos e porções';
+  const alternativeTitle = document.createElement('strong'); alternativeTitle.className = 'technical-heading'; alternativeTitle.textContent = 'Substituições técnicas';
+  const add = document.createElement('button');
+  add.type = 'button'; add.textContent = '+ Alimento';
+  add.addEventListener('click', () => { addFoodRow(editor); markDirty(); updateNutrition(); });
+  const addAlternative = document.createElement('button');
+  addAlternative.type = 'button'; addAlternative.textContent = '+ Substituição';
+  addAlternative.addEventListener('click', () => { addFoodRow(editor, {}, true); markDirty(); updateNutrition(); });
+  const total = document.createElement('p'); total.className = 'meal-nutrients';
+  editor.append(mainTitle, main, add, alternativeTitle, alternatives, addAlternative, total);
+  (technical.items || []).forEach(line => addFoodRow(editor, line));
+  (technical.alternatives || []).forEach(line => addFoodRow(editor, line, true));
+  return editor;
+}
+
+async function loadFoods() {
+  const status = document.getElementById('catalog-status');
+  try {
+    const result = await request('/api/menus/geronvida/foods');
+    if (result.organization !== 'ORG_0002' || !Array.isArray(result.foods)) throw new Error('Base de alimentos incompatível.');
+    foodCatalog = new Map(result.foods.map(food => [food.id, food]));
+    status.textContent = `${result.foods.length} alimentos da ORG_0002 disponíveis. Valores por 100 g; confira fonte, preparo e gramatura.`;
+    document.querySelectorAll('.food-row').forEach(row => {
+      const food = foodCatalog.get(rowFoodId(row));
+      if (food) row.querySelector('[data-food-name]').value = foodDisplay(food);
+    });
+    const changed = [...document.querySelectorAll('.food-row')].filter(row => {
+      const food = foodCatalog.get(rowFoodId(row));
+      return row.dataset.snapshotPer100g && (!food || JSON.stringify(food.nutrientsPer100g) !== row.dataset.snapshotPer100g);
+    });
+    if (changed.length) {
+      status.textContent += ` ${changed.length} item(ns) mudaram ou saíram da base desde o último salvamento. Revise e salve novamente.`;
+      if (menu?.status === 'approved') markDirty();
+    }
+    updateNutrition();
+  } catch (error) {
+    status.textContent = `Base nutricional indisponível: ${error.message} A composição técnica requer a integração ativa com o TratamentoWeb.`;
+  }
+}
+
+function renderFoodResults() {
+  const query = document.getElementById('food-search').value.trim().toLocaleLowerCase('pt-BR');
+  const matches = [...foodCatalog.values()].filter(food => `${food.nome} ${food.categoria} ${food.codigoTaco || ''}`.toLocaleLowerCase('pt-BR').includes(query));
+  document.getElementById('food-picker-count').textContent = `${matches.length} resultado(s); exibindo até 60.`;
+  const results = document.getElementById('food-results');
+  results.replaceChildren();
+  matches.slice(0, 60).forEach(food => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'food-result';
+    const title = document.createElement('strong'); title.textContent = food.nome;
+    const meta = document.createElement('small'); meta.textContent = `${food.categoria || 'Sem categoria'} · ${food.fonte || 'Fonte não informada'}${food.codigoTaco ? ` · TACO ${food.codigoTaco}` : ''} · ${food.referencia || 'Sem referência'}`;
+    const numbers = document.createElement('small'); numbers.textContent = `Por 100 g: ${formatNutrients(food.nutrientsPer100g)}`;
+    button.append(title, meta, numbers);
+    button.addEventListener('click', () => {
+      if (!pickingRow?.isConnected) return;
+      pickingRow.dataset.foodId = food.id;
+      pickingRow.querySelector('[data-food-name]').value = foodDisplay(food);
+      pickingRow.querySelector('.food-row-meta').textContent = `Base: ${food.fonte || 'não informada'}${food.codigoTaco ? ` · TACO ${food.codigoTaco}` : ''} · ${food.referencia || 'sem referência'} · ${food.categoria || 'sem categoria'} · ${food.unidadePadrao || 'sem unidade'} (${formatNumber(food.gramasPorUnidade)} g/unid.)`;
+      document.getElementById('food-picker').close();
+      markDirty(); updateNutrition();
+    });
+    results.append(button);
+  });
+}
+
+function openFoodPicker(row) {
+  if (!foodCatalog.size) { setMessage('A base de alimentos da ORG_0002 está indisponível. Tente recarregar a página.', true); return; }
+  pickingRow = row;
+  document.getElementById('food-search').value = '';
+  renderFoodResults();
+  document.getElementById('food-picker').showModal();
+  document.getElementById('food-search').focus();
+}
+document.getElementById('food-search').addEventListener('input', renderFoodResults);
+document.getElementById('food-picker-close').addEventListener('click', () => document.getElementById('food-picker').close());
+
 function makeAdaptation(record = {}) {
   const row = document.createElement('div');
   row.className = 'adaptation';
-  for (const [key,label,limit] of [['patientLogin','Login do residente',128],['texture','Consistência prescrita',120],['risks','Condições a observar',600],['substitutions','Substituições individuais',1000]]) {
+  for (const [key,label,limit] of [['patientLogin','Login do residente',128],['specialDiet','Dieta especial prescrita',500],['texture','Consistência prescrita',120],['risks','Condições a observar',600],['substitutions','Substituições individuais',1000]]) {
     const wrapper = document.createElement('label');
     wrapper.textContent = label;
-    const input = key === 'risks' || key === 'substitutions' ? document.createElement('textarea') : document.createElement('input');
+    const input = ['specialDiet','risks','substitutions'].includes(key) ? document.createElement('textarea') : document.createElement('input');
     input.dataset.key = key;
     input.maxLength = limit;
     input.value = record[key] || '';
@@ -94,11 +294,6 @@ function markDirty(event) {
     for (const id of ['nutrient-confirmed','allergies-confirmed','orders-confirmed','roster-confirmed']) {
       document.getElementById(id).checked = false;
     }
-    document.querySelectorAll('.adaptation').forEach(row => {
-      row.querySelector('[data-key="residenceConfirmed"]').checked = false;
-      row.querySelector('[data-key="dietOrderConfirmed"]').checked = false;
-      row.querySelector('[data-key="reviewedAt"]').value = '';
-    });
     setMessage('A revisão anterior foi retirada após a alteração. Confira novamente antes de registrar a revisão.');
   }
   dirty = true;
@@ -139,16 +334,24 @@ function fillForm() {
       const meals = document.createElement('div');
       meals.className = 'meals';
       mealKeys.forEach((key,index) => {
+        const mealCard = document.createElement('section');
+        mealCard.className = 'meal-card';
+        const title = document.createElement('h4');
+        title.textContent = mealLabels[index];
         const label = document.createElement('label');
-        label.textContent = mealLabels[index];
+        label.textContent = 'Observações do preparo (texto auxiliar)';
         const textarea = document.createElement('textarea');
         textarea.dataset.meal = key;
         textarea.maxLength = 500;
         textarea.value = day[key] || '';
         label.append(textarea);
-        meals.append(label);
+        mealCard.append(title, technicalEditor(key, day.technical?.[key]), label);
+        meals.append(mealCard);
       });
       card.append(meals);
+      const dayNutrients = document.createElement('p');
+      dayNutrients.className = 'day-nutrients';
+      card.append(dayNutrients);
       content.append(card);
     }
     details.append(content);
@@ -159,6 +362,7 @@ function fillForm() {
   document.getElementById('day-count').textContent = String(menu.days.length);
   document.getElementById('meal-count').textContent = String(menu.days.length * 6);
   document.getElementById('save-state').textContent = revision ? 'Salvo no sistema' : 'Minuta inicial';
+  updateNutrition();
   dirty = false;
   workspace.hidden = false;
   document.getElementById('save-menu').disabled = false;
@@ -169,9 +373,16 @@ function collect() {
   const days = [...document.querySelectorAll('.day')].map(card => Object.fromEntries([
     ['date',card.dataset.date],
     ...mealKeys.map(key => [key,card.querySelector(`[data-meal="${key}"]`).value.trim()]),
+    ['technical', Object.fromEntries(mealKeys.map(key => {
+      const editor = card.querySelector(`[data-technical="${key}"]`);
+      return [key, {
+        items: [...editor.querySelectorAll('.main-items .food-row')].map(rowData),
+        alternatives: [...editor.querySelectorAll('.alternative-items .food-row')].map(rowData),
+      }];
+    }))],
   ]));
   const patientAdaptations = [...document.querySelectorAll('.adaptation')].map(row => Object.fromEntries(
-    ['patientLogin','texture','risks','substitutions','reviewedAt'].map(key => [key,row.querySelector(`[data-key="${key}"]`).value.trim()])
+    ['patientLogin','specialDiet','texture','risks','substitutions','reviewedAt'].map(key => [key,row.querySelector(`[data-key="${key}"]`).value.trim()])
       .concat(['residenceConfirmed','dietOrderConfirmed'].map(key => [key,row.querySelector(`[data-key="${key}"]`).checked]))
   )).filter(row => row.patientLogin);
   return {
@@ -183,6 +394,38 @@ function collect() {
   };
 }
 
+function syncSavedNutrition() {
+  menu.days.forEach(day => {
+    const card = [...document.querySelectorAll('.day')].find(item => item.dataset.date === day.date);
+    if (!card) return;
+    mealKeys.forEach(key => {
+      const editor = card.querySelector(`[data-technical="${key}"]`);
+      for (const [selector, lines] of [['.main-items .food-row', day.technical?.[key]?.items || []], ['.alternative-items .food-row', day.technical?.[key]?.alternatives || []]]) {
+        [...editor.querySelectorAll(selector)].forEach((row, index) => {
+          const line = lines[index];
+          if (!line?.nutrients) return;
+          row.dataset.snapshotFoodId = line.foodId;
+          row.dataset.snapshotGrams = line.grams;
+          row.dataset.snapshotNutrients = JSON.stringify(line.nutrients);
+          row.dataset.snapshotPer100g = JSON.stringify(line.nutrientsPer100g || {});
+        });
+      }
+    });
+  });
+  updateNutrition();
+}
+
+function printMealCell(date, key, description) {
+  const card = [...document.querySelectorAll('.day')].find(day => day.dataset.date === date);
+  const editor = card?.querySelector(`[data-technical="${key}"]`);
+  const items = [...(editor?.querySelectorAll('.main-items .food-row') || [])];
+  const alternatives = [...(editor?.querySelectorAll('.alternative-items .food-row') || [])];
+  const line = row => `<div class="print-food"><strong>${esc(row.querySelector('[data-food-name]').value || 'Alimento pendente')} · ${esc(row.querySelector('[data-grams]').value || '—')} g</strong><br>${esc(formatNutrients(rowNutrients(row)))}<br><small>${esc(row.querySelector('.food-row-meta')?.textContent || '')}</small></div>`;
+  const main = items.length ? items.map(line).join('') : '<em>Composição técnica pendente</em>';
+  const alternates = alternatives.length ? `<div class="print-alternatives"><strong>Substituições previstas</strong>${alternatives.map(row => `<p>Para ${esc(row.querySelector('[data-replaces]').selectedOptions[0]?.textContent || 'alimento pendente')}: ${line(row)}</p>`).join('')}</div>` : '';
+  return `${esc(description)}<div class="print-technical">${main}${alternates}<strong>Total: ${esc(formatNutrients(sumRows(items)))}</strong></div>`;
+}
+
 function preparePrint(current) {
   const printView = document.getElementById('print-view');
   printView.innerHTML = '';
@@ -192,7 +435,7 @@ function preparePrint(current) {
     heading.textContent=`Semana ${Math.floor(start/7)+1} · ${group[0].date.slice(8)}/01 a ${group.at(-1).date.slice(8)}/01`;
     printView.append(heading);
     const table=document.createElement('table');
-    table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/01</td>${mealKeys.map(key=>`<td>${esc(day[key])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+    table.innerHTML=`<thead><tr><th>Dia</th>${mealLabels.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${group.map(day=>`<tr><td>${esc(day.date.slice(8))}/01<br><small>${esc([...document.querySelectorAll('.day')].find(card=>card.dataset.date===day.date)?.querySelector('.day-nutrients')?.textContent || '')}</small></td>${mealKeys.map(key=>`<td>${printMealCell(day.date,key,day[key])}</td>`).join('')}</tr>`).join('')}</tbody>`;
     printView.append(table);
     const note=document.createElement('p');
     note.className='print-note';
@@ -279,6 +522,8 @@ document.getElementById('import-adaptations').addEventListener('change',async ev
 });
 workspace.addEventListener('input',markDirty);
 workspace.addEventListener('change',markDirty);
+workspace.addEventListener('input',event => updateNutrition(event.target));
+workspace.addEventListener('change',event => updateNutrition(event.target));
 window.addEventListener('beforeunload',(event)=>{if(dirty){event.preventDefault();event.returnValue='';}});
 document.getElementById('print-menu').addEventListener('click',()=>{preparePrint(collect());window.print();});
 document.getElementById('save-menu').addEventListener('click',async()=>{
@@ -293,6 +538,7 @@ document.getElementById('save-menu').addEventListener('click',async()=>{
     menu=payload.menu;
     revision=menu.revision || '';
     dirty=false;
+    syncSavedNutrition();
     document.getElementById('save-state').textContent='Salvo no sistema';
     setMessage('Cardápio salvo no sistema.');
   } catch(error){setMessage(error.message,true);} finally{workspace.inert=false;button.disabled=false;}
@@ -306,9 +552,12 @@ async function start() {
     menu=saved.menu;
     revision=menu.revision || '';
     setMessage(saved.source === 'seed'
-      ? 'Minuta inicial carregada. Revise e salve para registrá-la no sistema.'
-      : 'Cardápio carregado do sistema.');
+      ? 'Minuta inicial carregada. Selecione os alimentos e gramaturas na base da ORG_0002 antes da revisão.'
+      : saved.source === 'legacy_needs_nutrition'
+        ? 'O registro anterior não contém alimentos e gramaturas vinculados. Ele foi aberto como minuta; complete a composição técnica e salve.'
+        : 'Cardápio carregado do sistema.');
     fillForm();
+    await loadFoods();
   } catch(error){setMessage(error.message,true);}
 }
 start();
