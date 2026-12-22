@@ -19,6 +19,10 @@ const nutrientFields = [
 let foodCatalog = new Map();
 let pickingRow = null;
 let operations = null;
+let viewerMode = 'day';
+let viewerDayIndex = 0;
+let viewerWeek = 1;
+let swipeStartX = null;
 const treatmentWebForm = document.getElementById('treatmentweb-login');
 
 async function connectionStatus() {
@@ -427,6 +431,7 @@ async function loadOperations() {
     if (result.menuRevision !== revision) { document.getElementById('operations-status').textContent = 'Salve as alterações para atualizar o planejamento operacional.'; return; }
     operations = result.operations;
     renderOperations();
+    renderMenuBoard();
   } catch(error) { document.getElementById('operations-status').textContent = error.message; }
 }
 
@@ -444,7 +449,6 @@ function fillForm() {
   document.title = `Cardápio mensal · ${menu.institutionName} · OCTN`;
   const mapHref = `./mapa-dietas.html?institution=${encodeURIComponent(institutionId)}&month=${encodeURIComponent(month)}`;
   document.getElementById('diet-map-link').href = mapHref;
-  document.getElementById('diet-map-inline-link').href = mapHref;
   document.getElementById('menu-status').value = menu.status || 'draft';
   document.getElementById('substitutions').value = menu.substitutions || '';
   document.getElementById('operational-notes').value = menu.operationalNotes || '';
@@ -485,6 +489,7 @@ function fillForm() {
       mealKeys.forEach((key,index) => {
         const mealCard = document.createElement('section');
         mealCard.className = 'meal-card';
+        mealCard.dataset.mealKey = key;
         const title = document.createElement('h4');
         title.textContent = mealLabels[index];
         const label = document.createElement('label');
@@ -524,10 +529,11 @@ function fillForm() {
   document.getElementById('day-count').textContent = String(menu.days.length);
   document.getElementById('meal-count').textContent = String(menu.days.length * 6);
   document.getElementById('save-state').textContent = revision ? 'Salvo no sistema' : 'Minuta inicial';
+  viewerMode='day';viewerDayIndex=0;viewerWeek=1;
   updateNutrition();
   renderFoodPlanning();
-  applyMenuView();
   dirty = false;
+  applyMenuView();
   workspace.hidden = false;
   document.getElementById('save-menu').disabled = false;
   for (const id of ['print-day','print-week','print-month']) document.getElementById(id).disabled = false;
@@ -542,6 +548,7 @@ function applyMenuView() {
     if (!week.hidden && selected !== 'month') week.open = true;
     week.querySelectorAll('.day').forEach(day => { day.hidden = matchingDay && day.dataset.date !== selected; });
   });
+  renderMenuBoard();
 }
 
 function collect() {
@@ -579,6 +586,163 @@ function collect() {
   };
 }
 
+function displayDate(date, options = { weekday:'long', day:'numeric', month:'long', year:'numeric' }) {
+  return new Intl.DateTimeFormat('pt-BR',{...options,timeZone:'UTC'}).format(new Date(`${date}T12:00:00Z`));
+}
+
+function menuWeeks(days = menu?.days || []) {
+  const weeks = [];
+  for (let start = 0; start < days.length; start += 7) weeks.push(days.slice(start,start + 7));
+  return weeks;
+}
+
+function addEditButton(container, date, key) {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'meal-edit-button'; button.textContent = 'Editar refeição';
+  button.addEventListener('click', () => openMealEditor(date,key));
+  container.append(button);
+}
+
+function addMealDescription(container, key, value) {
+  const line = document.createElement('p'); line.className = 'menu-meal-line';
+  const label = document.createElement('strong'); label.textContent = mealLabels[mealKeys.indexOf(key)];
+  const text = document.createElement('span'); text.textContent = value || 'Preparação pendente';
+  line.append(label,text); container.append(line);
+}
+
+function renderMealCard(day, key, showIngredients = true) {
+  const card = document.createElement('article'); card.className = 'visual-meal-card';
+  const heading = document.createElement('h3'); heading.textContent = mealLabels[mealKeys.indexOf(key)]; card.append(heading);
+  const description = document.createElement('p'); description.className = 'visual-meal-description'; description.textContent = day[key] || 'Preparação pendente'; card.append(description);
+  const count = day.servings?.[key] || { residents:0, staff:0 };
+  const servings = document.createElement('p'); servings.className = 'meal-count-line'; servings.textContent = `${count.residents + count.staff} porções · ${count.residents} residentes · ${count.staff} funcionários`; card.append(servings);
+  if (showIngredients) {
+    const items = day.technical?.[key]?.items || [];
+    const list = document.createElement('ul'); list.className = 'visual-ingredient-list';
+    for (const item of items) {
+      const row = document.createElement('li');
+      const name = item.foodName || foodCatalog.get(item.foodId)?.nome || item.foodId;
+      row.textContent = `${name} · ${formatNumber(item.grams)} g por pessoa`;
+      list.append(row);
+    }
+    if (!items.length) { const empty=document.createElement('li'); empty.textContent='Alimentos e gramaturas pendentes'; list.append(empty); }
+    card.append(list);
+  }
+  addEditButton(card,day.date,key);
+  return card;
+}
+
+function renderBaseFoods(period) {
+  const container=document.getElementById('base-foods-view');
+  container.replaceChildren();
+  if (dirty) {
+    document.getElementById('base-status').textContent='Salve as alterações para recalcular os totais.';
+    return;
+  }
+  if (!period) {
+    document.getElementById('base-status').textContent='Calculando…';
+    return;
+  }
+  document.getElementById('base-status').textContent=`${period.foods.length} alimentos · ${period.residentMeals + period.staffMeals} porções no período`;
+  if (!period.foods.length) {
+    const empty=document.createElement('p'); empty.className='empty-state'; empty.textContent='Ainda não há alimentos técnicos cadastrados neste período.'; container.append(empty); return;
+  }
+  const table=document.createElement('table'); table.className='base-food-table';
+  const head=document.createElement('thead'); const header=document.createElement('tr');
+  for(const label of ['Alimento','Peso comestível','Quantidade de compra']){const cell=document.createElement('th');cell.textContent=label;header.append(cell);}head.append(header);table.append(head);
+  const body=document.createElement('tbody');
+  for(const food of period.foods){
+    const row=document.createElement('tr');
+    const name=document.createElement('th');name.scope='row';name.textContent=plannedFoodName(food.foodId);
+    const edible=document.createElement('td');edible.textContent=`${formatNumber(food.edibleGrams/1000)} kg`;
+    const buy=document.createElement('td');buy.textContent=`${formatNumber(food.purchaseKg)} kg`;
+    row.append(name,edible,buy);body.append(row);
+  }
+  table.append(body);container.append(table);
+}
+
+function renderMenuBoard() {
+  if (!menu?.days?.length) return;
+  viewerDayIndex=Math.max(0,Math.min(viewerDayIndex,menu.days.length-1));
+  const weeks=menuWeeks(); viewerWeek=Math.max(1,Math.min(viewerWeek,weeks.length));
+  document.querySelectorAll('.view-tabs [data-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.view===viewerMode)));
+  document.getElementById('view-prev').disabled=viewerMode==='day';
+  document.getElementById('view-next').disabled=viewerMode==='month';
+  const title=document.getElementById('current-view-title');
+  title.textContent=viewerMode==='day'?'Cardápio diário':viewerMode==='week'?'Cardápio semanal':'Cardápio mensal';
+  const picker=document.getElementById('period-select');
+  const pickerLabel=document.getElementById('period-label');
+  picker.replaceChildren();
+  let period=null;
+  if(viewerMode==='day'){
+    pickerLabel.firstChild.textContent='Dia';
+    menu.days.forEach((day,index)=>picker.add(new Option(displayDate(day.date,{weekday:'short',day:'2-digit',month:'long'}),String(index))));
+    picker.value=String(viewerDayIndex);
+    period=operations?.daily[viewerDayIndex];
+  }else if(viewerMode==='week'){
+    pickerLabel.firstChild.textContent='Semana';
+    weeks.forEach((group,index)=>picker.add(new Option(`Semana ${index+1} · ${group[0].date.slice(8)}/${group[0].date.slice(5,7)}–${group.at(-1).date.slice(8)}/${group.at(-1).date.slice(5,7)}`,String(index+1))));
+    picker.value=String(viewerWeek);
+    period=operations?.weekly[viewerWeek-1];
+  }else{
+    pickerLabel.firstChild.textContent='Mês';
+    picker.add(new Option(displayDate(`${menu.month}-01`,{month:'long',year:'numeric'}),menu.month));picker.value=menu.month;picker.disabled=true;
+    period=operations?.monthly;
+  }
+  if(viewerMode!=='month')picker.disabled=false;
+  const board=document.getElementById('cardapio-board');board.replaceChildren();
+  if(viewerMode==='day'){
+    const day=menu.days[viewerDayIndex];
+    const heading=document.createElement('p');heading.className='period-subheading';heading.textContent=displayDate(day.date);board.append(heading);
+    const grid=document.createElement('div');grid.className='daily-meal-grid';mealKeys.forEach(key=>grid.append(renderMealCard(day,key)));board.append(grid);
+  }else if(viewerMode==='week'){
+    const group=weeks[viewerWeek-1]||[];
+    const list=document.createElement('div');list.className='weekly-menu-list';
+    group.forEach(day=>{
+      const article=document.createElement('article');article.className='weekly-menu-day';
+      const heading=document.createElement('h3');heading.textContent=displayDate(day.date);article.append(heading);
+      for(const key of mealKeys){
+        const row=document.createElement('div');row.className='weekly-menu-meal';
+        addMealDescription(row,key,day[key]);addEditButton(row,day.date,key);article.append(row);
+      }
+      list.append(article);
+    });board.append(list);
+  }else{
+    const grid=document.createElement('div');grid.className='monthly-menu-grid';
+    menu.days.forEach((day,index)=>{
+      const article=document.createElement('article');article.className='monthly-menu-day';
+      const open=document.createElement('button');open.type='button';open.className='month-date-button';open.textContent=displayDate(day.date,{weekday:'short',day:'2-digit',month:'short'});open.addEventListener('click',()=>{viewerDayIndex=index;setViewerMode('day');});article.append(open);
+      const preview=document.createElement('div');preview.className='month-day-preview';
+      for(const key of ['breakfast','lunch','dinner'])addMealDescription(preview,key,day[key]);
+      article.append(preview);
+      const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Ver as 6 refeições';details.append(summary);
+      for(const key of mealKeys){const row=document.createElement('div');row.className='monthly-menu-meal';addMealDescription(row,key,day[key]);addEditButton(row,day.date,key);details.append(row);}
+      article.append(details);grid.append(article);
+    });board.append(grid);
+  }
+  document.getElementById('base-title').textContent=viewerMode==='day'?'Alimentos e quantidades do dia':viewerMode==='week'?'Alimentos e quantidades da semana':'Alimentos e quantidades do mês';
+  renderBaseFoods(period);
+}
+
+function setViewerMode(mode) {
+  if(!['day','week','month'].includes(mode))return;
+  if(mode==='week'&&viewerMode==='day')viewerWeek=Math.floor(viewerDayIndex/7)+1;
+  if(mode==='day'&&viewerMode==='week')viewerDayIndex=Math.min(menu.days.length-1,(viewerWeek-1)*7);
+  viewerMode=mode;renderMenuBoard();
+}
+
+function openMealEditor(date,key) {
+  document.getElementById('menu-view').value=date;applyMenuView();
+  const source=document.querySelector(`.day[data-date="${date}"]`);
+  const meal=source?.querySelectorAll('.meal-card')[mealKeys.indexOf(key)];
+  if(!meal)return;
+  document.querySelectorAll('.day.editor-day').forEach(day=>day.classList.remove('editor-day'));
+  document.querySelectorAll('.meal-card.editor-meal').forEach(card=>card.classList.remove('editor-meal'));
+  source.classList.add('editor-day');meal.classList.add('editor-meal');
+  document.getElementById('meal-edit-title').textContent=`${mealLabels[mealKeys.indexOf(key)]} · ${displayDate(date)}`;
+  const dialog=document.getElementById('meal-edit-dialog');dialog.showModal();
+}
+
 function syncSavedNutrition() {
   menu.days.forEach(day => {
     const card = [...document.querySelectorAll('.day')].find(item => item.dataset.date === day.date);
@@ -599,6 +763,7 @@ function syncSavedNutrition() {
   });
   updateNutrition();
   renderFoodPlanning();
+    renderMenuBoard();
 }
 
 function printMealCell(date, key, description) {
@@ -710,10 +875,45 @@ document.getElementById('apply-audience').addEventListener('click', () => {
   document.querySelectorAll('[data-servings="residents"]').forEach(input => { input.value = residents; });
   document.querySelectorAll('[data-servings="staff"]').forEach(input => { input.value = staff; });
   markDirty();
+  renderMenuBoard();
 });
 document.getElementById('operations-period').addEventListener('change', renderOperations);
 document.getElementById('menu-view').addEventListener('change', applyMenuView);
 document.getElementById('menu-presentation').addEventListener('change', applyMenuView);
+document.querySelectorAll('.view-tabs [data-view]').forEach(button=>button.addEventListener('click',()=>setViewerMode(button.dataset.view)));
+document.getElementById('view-prev').addEventListener('click',()=>setViewerMode(viewerMode==='month'?'week':'day'));
+document.getElementById('view-next').addEventListener('click',()=>setViewerMode(viewerMode==='day'?'week':'month'));
+document.getElementById('period-select').addEventListener('change',event=>{
+  if(viewerMode==='day')viewerDayIndex=Number(event.target.value);
+  else if(viewerMode==='week')viewerWeek=Number(event.target.value);
+  renderMenuBoard();
+});
+document.getElementById('period-prev').addEventListener('click',()=>{
+  if(viewerMode==='day')viewerDayIndex=Math.max(0,viewerDayIndex-1);
+  else if(viewerMode==='week')viewerWeek=Math.max(1,viewerWeek-1);
+  renderMenuBoard();
+});
+document.getElementById('period-next').addEventListener('click',()=>{
+  if(viewerMode==='day')viewerDayIndex=Math.min(menu.days.length-1,viewerDayIndex+1);
+  else if(viewerMode==='week')viewerWeek=Math.min(menuWeeks().length,viewerWeek+1);
+  renderMenuBoard();
+});
+const visualBoard=document.getElementById('cardapio-board');
+visualBoard.addEventListener('touchstart',event=>{swipeStartX=event.changedTouches[0]?.clientX??null;},{passive:true});
+visualBoard.addEventListener('touchend',event=>{
+  const end=event.changedTouches[0]?.clientX;
+  if(swipeStartX===null||end===undefined)return;
+  const delta=end-swipeStartX;swipeStartX=null;
+  if(Math.abs(delta)<60)return;
+  if(delta<0&&viewerMode!=='month')setViewerMode(viewerMode==='day'?'week':'month');
+  if(delta>0&&viewerMode!=='day')setViewerMode(viewerMode==='month'?'week':'day');
+},{passive:true});
+document.getElementById('close-meal-editor').addEventListener('click',()=>document.getElementById('meal-edit-dialog').close());
+document.getElementById('meal-edit-dialog').addEventListener('close',()=>{
+  document.querySelectorAll('.day.editor-day').forEach(day=>day.classList.remove('editor-day'));
+  document.querySelectorAll('.meal-card.editor-meal').forEach(card=>card.classList.remove('editor-meal'));
+  renderMenuBoard();
+});
 document.getElementById('open-menu').addEventListener('click', () => {
   const nextInstitution = document.getElementById('open-institution').value.trim().toLowerCase();
   const nextMonth = document.getElementById('open-month').value;
@@ -786,9 +986,18 @@ workspace.addEventListener('input',markDirty);
 workspace.addEventListener('change',markDirty);
 workspace.addEventListener('input',event => updateNutrition(event.target));
 workspace.addEventListener('change',event => updateNutrition(event.target));
+workspace.addEventListener('input',event=>{if(event.target.closest('.meal-card'))renderMenuBoard();});
+workspace.addEventListener('change',event=>{if(event.target.closest('.meal-card'))renderMenuBoard();});
 window.addEventListener('beforeunload',(event)=>{if(dirty){event.preventDefault();event.returnValue='';}});
 for (const [id,scope] of [['print-day','day'],['print-week','week'],['print-month','month']]) {
-  document.getElementById(id).addEventListener('click',()=>{preparePrint(collect(),scope);window.print();});
+  document.getElementById(id).addEventListener('click',()=>{
+    const view=document.getElementById('menu-view');
+    if(scope==='day')view.value=menu.days[viewerMode==='day'?viewerDayIndex:viewerMode==='week'?(viewerWeek-1)*7:0].date;
+    else if(scope==='week')view.value=`week-${viewerMode==='week'?viewerWeek:viewerMode==='day'?Math.floor(viewerDayIndex/7)+1:1}`;
+    else view.value='month';
+    document.getElementById('menu-presentation').value='kitchen';
+    preparePrint(collect(),scope);window.print();
+  });
 }
 document.getElementById('save-menu').addEventListener('click',async()=>{
   const button=document.getElementById('save-menu');
