@@ -8,6 +8,7 @@ const mealLabels = ['Café da manhã','Lanche da manhã','Almoço','Lanche da ta
 const nutrients = [['kcal','kcal'],['carboidratos','Carb. g'],['proteinas','Prot. g'],['gorduras','Lip. g'],['gordurasSaturadas','Sat. g'],['gordurasTrans','Trans g'],['fibras','Fibra g'],['sodio','Sódio mg']];
 let csrfToken = '', sessionLogin = '', revision = '', dirty = false;
 let map = null, menu = null, roster = [], selectedLogin = '';
+let treatmentWebPreview = null;
 
 function message(value, error = false) {
   const element = document.getElementById('map-message');
@@ -38,7 +39,13 @@ function sumValues(values) {
 }
 function currentResident() { return map?.residents.find(row => row.patientLogin === selectedLogin) || null; }
 function selectedDate() { return document.getElementById('menu-date').value; }
+function clearTreatmentWebPreview() {
+  treatmentWebPreview = null;
+  document.getElementById('publish-treatmentweb').disabled = true;
+  document.getElementById('treatmentweb-plan-preview').replaceChildren();
+}
 function markDirty() {
+  clearTreatmentWebPreview();
   if (map?.status === 'approved') {
     map.status = 'draft';
     document.getElementById('map-status').value = 'draft';
@@ -165,7 +172,63 @@ function fillPage() {
   document.getElementById('print-map').disabled = false;
 }
 document.getElementById('resident-select').addEventListener('change', event => { selectedLogin = event.target.value; renderResident(); });
-document.getElementById('menu-date').addEventListener('change', renderPatientDay);
+document.getElementById('menu-date').addEventListener('change', () => { clearTreatmentWebPreview(); renderPatientDay(); });
+document.getElementById('preview-treatmentweb').addEventListener('click', async () => {
+  const button = document.getElementById('preview-treatmentweb');
+  const status = document.getElementById('treatmentweb-plan-status');
+  button.disabled = true; clearTreatmentWebPreview(); status.textContent = 'Conferindo cardápio, mapa, censo e base de alimentos…';
+  try {
+    if (dirty) throw new Error('Salve o mapa antes de conferir os planos.');
+    await refreshSession();
+    const period = selectedDate();
+    const summary = await request(`${endpoint}/treatmentweb/preview?period=${encodeURIComponent(period)}`);
+    const container = document.getElementById('treatmentweb-plan-preview');
+    const heading = document.createElement('p');
+    heading.textContent = `${summary.total} planos novos para ${summary.patients.length} residentes em ${summary.dates.length} dia(s) da ${summary.organization}.`;
+    container.append(heading);
+    const dates = document.createElement('p');
+    dates.textContent = summary.dates.map(row => `${row.date}: ${row.count}`).join(' · ');
+    container.append(dates);
+    const names = document.createElement('p');
+    names.textContent = `Pacientes: ${summary.patients.map(row => row.name).join(', ')}.`;
+    container.append(names);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(period)) {
+      const detail = await request(`${endpoint}/treatmentweb/preview/${encodeURIComponent(period)}`);
+      for (const plan of detail.plans) {
+        const panel = document.createElement('details');
+        const title = document.createElement('summary'); title.textContent = `${plan.patientName} · ${plan.documentId}`; panel.append(title);
+        for (const [key,label] of [['breakfast','Café da manhã'],['morningSnack','Lanche da manhã'],['lunch','Almoço'],['afternoonSnack','Lanche da tarde'],['dinner','Jantar'],['supper','Ceia']]) {
+          const text = document.createElement('p'); text.textContent = `${label}: ${plan.data[key].replaceAll('\n', '; ')}. ${plan.data.observacoes_refeicoes[key] || ''}`; panel.append(text);
+        }
+        container.append(panel);
+      }
+    }
+    treatmentWebPreview = summary;
+    document.getElementById('publish-treatmentweb').disabled = false;
+    status.textContent = 'Prévia pronta. Confira os pacientes e os planos antes de criar.';
+  } catch(error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+document.getElementById('publish-treatmentweb').addEventListener('click', async () => {
+  const preview = treatmentWebPreview;
+  const status = document.getElementById('treatmentweb-plan-status');
+  if (!preview || dirty) return;
+  const button = document.getElementById('publish-treatmentweb'); button.disabled = true;
+  let created = 0;
+  try {
+    await refreshSession();
+    for (const [index, day] of preview.dates.entries()) {
+      status.textContent = `Criando planos do dia ${day.date} (${index + 1}/${preview.dates.length})…`;
+      const result = await request(`${endpoint}/treatmentweb/publish/${encodeURIComponent(day.date)}`, {
+        method:'POST', headers:{'X-OCTN-CSRF':csrfToken},
+        body:JSON.stringify({ menuRevision:preview.menuRevision, mapRevision:preview.mapRevision }),
+      });
+      created += result.created;
+    }
+    status.textContent = `${created} planos criados no TratamentoWeb. Os planos anteriores foram preservados.`;
+    clearTreatmentWebPreview();
+  } catch(error) { status.textContent = `${created} planos criados até a interrupção. ${error.message}`; clearTreatmentWebPreview(); }
+});
 document.getElementById('add-resident').addEventListener('click', () => {
   const login = document.getElementById('roster-select').value;
   const patient = roster.find(item => item.login === login);

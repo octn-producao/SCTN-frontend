@@ -19,6 +19,43 @@ const nutrientFields = [
 let foodCatalog = new Map();
 let pickingRow = null;
 let operations = null;
+const treatmentWebForm = document.getElementById('treatmentweb-login');
+
+async function connectionStatus() {
+  const result = await request(`/api/menus/${encodeURIComponent(institutionId)}/treatmentweb/status`);
+  document.getElementById('treatmentweb-organization').value = result.organization;
+  document.getElementById('treatmentweb-status').textContent = result.connected
+    ? `Conectado à ${result.organization} como ${result.login}.` : `Informe Organização, Login e Senha do TratamentoWeb para acessar os alimentos da ${result.organization}.`;
+  return result;
+}
+
+treatmentWebForm.addEventListener('input', event => event.stopPropagation());
+treatmentWebForm.addEventListener('change', event => event.stopPropagation());
+treatmentWebForm.addEventListener('submit', async event => {
+  event.preventDefault(); event.stopPropagation();
+  const button = treatmentWebForm.querySelector('[type="submit"]'); button.disabled = true;
+  const password = document.getElementById('treatmentweb-password');
+  try {
+    await refreshSession();
+    await request(`/api/menus/${encodeURIComponent(institutionId)}/treatmentweb/connect`, { method:'POST',
+      headers:{'X-OCTN-CSRF':csrfToken}, body:JSON.stringify({
+        organization:document.getElementById('treatmentweb-organization').value.trim(),
+        login:document.getElementById('treatmentweb-user').value.trim(), password:password.value }) });
+    password.value = '';
+    await connectionStatus();
+    await loadFoods();
+  } catch(error) { password.value = ''; document.getElementById('treatmentweb-status').textContent = error.message; }
+  finally { button.disabled = false; }
+});
+document.getElementById('treatmentweb-disconnect').addEventListener('click', async () => {
+  try {
+    await refreshSession();
+    await request(`/api/menus/${encodeURIComponent(institutionId)}/treatmentweb/disconnect`, { method:'POST', headers:{'X-OCTN-CSRF':csrfToken} });
+    foodCatalog = new Map();
+    await connectionStatus();
+    document.getElementById('catalog-status').textContent = 'Conecte ao TratamentoWeb para acessar os alimentos.';
+  } catch(error) { document.getElementById('treatmentweb-status').textContent = error.message; }
+});
 
 function setMessage(value, failed = false) {
   message.textContent = value;
@@ -761,6 +798,7 @@ async function start() {
           ? 'O registro anterior não contém censo por refeição. Ele foi aberto como minuta; confira residentes e funcionários antes de salvar.'
         : 'Cardápio carregado do sistema.');
     fillForm();
+    await connectionStatus();
     await loadFoods();
     await loadOperations();
   } catch(error){setMessage(error.message,true);}
