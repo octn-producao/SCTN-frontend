@@ -727,6 +727,10 @@
                <a class="button button-primary" href="./cardapio.html">Abrir cardápio</a>
              </article>
             <div class="saved-heading"><div><h2>Relatórios disponíveis</h2></div></div>
+            <section class="form-product-card" id="organizations-panel" hidden>
+              <div><span class="product-tag">Organizações</span><h3>Organizações vinculadas ao seu login</h3><p id="organizations-status">Carregando organizações...</p><div id="organizations-list"></div></div>
+              <form id="organization-create-form"><label>Nome<input name="name" required maxlength="160" placeholder="Geronvida" /></label><label>Identificador no SCTN<input name="id" required pattern="[a-z0-9][a-z0-9-]{1,62}" placeholder="geronvida" /></label><label>ID exclusivo no TratamentoWeb<input name="org_tramentoweb" required maxlength="64" pattern="[A-Za-z0-9_-]{1,64}" placeholder="org_0002" /></label><button class="button button-primary" type="submit">Cadastrar organização</button></form>
+            </section>
             <div class="saved-reports" id="saved-reports"></div>
           </div>
         </section>
@@ -751,6 +755,7 @@
               <section class="form-section" id="section-documento" data-section-title="Documento">
                 <div class="form-section-heading"><span>Documento</span><h2>Controle e apresentação</h2><p>Informações usadas na capa e no controle do relatório.</p></div>
                 <div class="form-grid three">
+                  <label class="span-3"><span>Organização vinculada *</span><select name="organizationId" required></select><small>Os relatórios pertencem a uma organização da sua carteira.</small></label>
                   <label><span>Número do relatório</span><input name="reportNumber" placeholder="RTC_ILPI-2026/A001" /></label>
                   <label><span>Status do relatório</span><select name="status"><option>Em Elaboração</option><option>Concluído</option></select></label>
                   <label class="span-3"><span>Clientes autorizados</span><input name="clientLoginsText" placeholder="julia.dias" /><small>Informe os logins dos clientes separados por vírgula. Somente clientes ativos poderão visualizar e imprimir este relatório.</small></label>

@@ -326,6 +326,7 @@ if ("IntersectionObserver" in window) {
 const LEGACY_ILPI_STORAGE_KEY = "octn.ilpi.reports.v1";
 localStorage.removeItem(LEGACY_ILPI_STORAGE_KEY);
 let reportsState = [];
+let organizationsState = [];
 const configuredApiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim();
 const API_BASE_URL = (
   configuredApiUrl ||
@@ -397,6 +398,8 @@ function updateAuthUI() {
   if (newReportButton) newReportButton.hidden = !isNutritionist();
   const menuCard = document.getElementById("monthly-menu-card");
   if (menuCard) menuCard.hidden = !isNutritionist();
+  const organizationsPanel = document.getElementById("organizations-panel");
+  if (organizationsPanel) organizationsPanel.hidden = !isNutritionist();
 }
 
 function closeHeaderPopover(buttonId, popoverId) {
@@ -475,7 +478,10 @@ async function restoreAuthSession() {
   if (isAuthenticated() && window.location.hash === "#formularios") {
     activateView("formularios", false);
   }
-  if (isAuthenticated()) await loadReports();
+  if (isAuthenticated()) {
+    await loadOrganizations();
+    await loadReports();
+  }
   else renderSavedReports();
 }
 
@@ -674,6 +680,88 @@ function getReports() {
 function persistReports(reports) {
   reportsState = reports;
 }
+
+function refreshOrganizationSelect(selectedId = "") {
+  const select = ilpiForm?.elements.organizationId;
+  if (!select) return;
+  const options = organizationsState.map((organization) => `<option value="${escapeHtml(organization.id)}">${escapeHtml(organization.name)}</option>`).join("");
+  select.innerHTML = `<option value="">Selecione uma organização</option>${options}`;
+  select.value = organizationsState.some((organization) => organization.id === selectedId)
+    ? selectedId : (organizationsState[0]?.id || "");
+  select.disabled = organizationsState.length === 0;
+}
+
+async function loadOrganizations() {
+  if (!isAuthenticated()) return;
+  const status = document.getElementById("organizations-status");
+  try {
+    const result = await authRequest("/api/organizations");
+    organizationsState = result.organizations || [];
+    if (!organizationsState.some((organization) => organization.id === "geronvida") && isNutritionist() && authState.username === "grazielle.carvalho") {
+      try {
+        const created = await authRequest("/api/organizations", { method: "POST", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ name: "Geronvida", id: "geronvida" }) });
+        organizationsState.push(created.organization);
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        const retry = await authRequest("/api/organizations");
+        organizationsState = retry.organizations || [];
+      }
+    }
+    refreshOrganizationSelect();
+    const list = document.getElementById("organizations-list");
+    if (list) list.innerHTML = organizationsState.length
+      ? organizationsState.map((organization) => {
+        const owner = organization.ownerLogin === authState.username;
+        const membersText = Object.entries(organization.memberRoles || {}).filter(([email]) => email !== organization.ownerEmail).map(([email, role]) => `${email}|${role}`).join("\n");
+        return `<article><strong>${escapeHtml(organization.name)}</strong> · SCTN ${escapeHtml(organization.id)} · TratamentoWeb ${escapeHtml(organization.org_tramentoweb || "não vinculado")}${owner ? " (titular)" : " (membro)"}${owner ? `<form data-organization-members="${escapeAttribute(organization.id)}"><label>Membros autorizados · um por linha: e-mail|staff, editor, patient, family ou viewer<textarea name="members" rows="3" placeholder="pessoa@octn.com.br|staff">${escapeHtml(membersText)}</textarea></label><button class="button button-secondary" type="submit">Salvar acessos</button></form>` : ""}</article>`;
+      }).join("")
+      : "<p>Nenhuma organização cadastrada. Cadastre a Geronvida para vinculá-la aos relatórios.</p>";
+    if (status) status.textContent = `${organizationsState.length} organização(ões) acessível(is).`;
+  } catch (error) {
+    organizationsState = [];
+    refreshOrganizationSelect();
+    if (status) status.textContent = error.message || "Não foi possível carregar as organizações.";
+  }
+}
+
+document.getElementById("organization-create-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!isNutritionist()) return;
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById("organizations-status");
+  button.disabled = true;
+  try {
+    const name = form.elements.name.value.trim();
+    const id = form.elements.id.value.trim().toLowerCase();
+    await authRequest("/api/organizations", { method: "POST", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ name, id }) });
+    form.reset();
+    await loadOrganizations();
+    refreshOrganizationSelect(id);
+  } catch (error) {
+    if (status) status.textContent = error.message || "Não foi possível cadastrar a organização.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("organizations-list")?.addEventListener("submit", async (event) => {
+  const form = event.target.closest("form[data-organization-members]");
+  if (!form) return;
+  event.preventDefault();
+  const status = document.getElementById("organizations-status");
+  const members = form.elements.members.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [email, role] = line.split("|").map((part) => part.trim().toLowerCase());
+    return { email, role };
+  });
+  try {
+    await authRequest(`/api/organizations/${encodeURIComponent(form.dataset.organizationMembers)}/members`, { method: "PUT", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ members }) });
+    if (status) status.textContent = "Acessos da organização atualizados.";
+    await loadOrganizations();
+  } catch (error) {
+    if (status) status.textContent = error.message || "Não foi possível atualizar os acessos.";
+  }
+});
 
 async function loadReports() {
   if (!isAuthenticated()) {
@@ -879,8 +967,11 @@ function openReport(report = null) {
   currentReportId = report?.id || crypto.randomUUID?.() || `ilpi-${Date.now()}`;
   const data = report?.data || defaultNewReportData();
   ilpiForm.reset();
+  refreshOrganizationSelect(report?.organizationId || data.organizationId || organizationsState[0]?.id || "");
   renderFixedRows(data);
   setFormValues(data);
+  refreshOrganizationSelect(report?.organizationId || data.organizationId || organizationsState[0]?.id || "");
+  if (report?.organizationId) ilpiForm.elements.organizationId.disabled = true;
   ilpiForm.elements.clientLoginsText.value = (report?.clientLogins || []).join(", ");
   document.getElementById("resident-rows").innerHTML = "";
   (data.residents?.length ? data.residents : [{}, {}, {}, {}]).forEach(addResidentRow);
@@ -902,6 +993,10 @@ function openReport(report = null) {
 
 function saveCurrentReport() {
   if (!ilpiForm || !isNutritionist()) return;
+  if (!ilpiForm.elements.organizationId.value) {
+    window.alert("Cadastre e selecione uma organização antes de salvar o relatório.");
+    return;
+  }
   const data = collectFormData();
   delete data.clientLoginsText;
   const clientLogins = [...new Set(String(ilpiForm.elements.clientLoginsText.value || "")
@@ -918,6 +1013,7 @@ function saveCurrentReport() {
   }
   const record = {
     id: currentReportId,
+    organizationId: ilpiForm.elements.organizationId.value,
     createdAt: index >= 0 ? reports[index].createdAt : now,
     updatedAt: now,
     clientLogins,
