@@ -31,7 +31,7 @@ jobs:
         run: |
           mkdir _site
           cp index.html styles.css script.js _site/
-          cp cardapio.html cardapio.css cardapio.js _site/
+          cp cardapio.html cardapio.css cardapio.js mapa-dietas.html mapa-dietas.css mapa-dietas.js _site/
           cp -R public _site/public
           cp -R integracoes _site/integracoes
 

@@ -697,16 +697,6 @@ async function loadOrganizations() {
   try {
     const result = await authRequest("/api/organizations");
     organizationsState = result.organizations || [];
-    if (!organizationsState.some((organization) => organization.id === "geronvida") && isNutritionist() && authState.username === "grazielle.carvalho") {
-      try {
-        const created = await authRequest("/api/organizations", { method: "POST", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ name: "Geronvida", id: "geronvida" }) });
-        organizationsState.push(created.organization);
-      } catch (error) {
-        if (error.status !== 409) throw error;
-        const retry = await authRequest("/api/organizations");
-        organizationsState = retry.organizations || [];
-      }
-    }
     refreshOrganizationSelect();
     const list = document.getElementById("organizations-list");
     if (list) list.innerHTML = organizationsState.length
@@ -730,7 +720,8 @@ document.getElementById("organization-create-form")?.addEventListener("submit", 
   try {
     const name = form.elements.name.value.trim();
     const id = form.elements.id.value.trim().toLowerCase();
-    await authRequest("/api/organizations", { method: "POST", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ name, id }) });
+    const org_tramentoweb = form.elements.org_tramentoweb.value.trim();
+    await authRequest("/api/organizations", { method: "POST", headers: { "X-OCTN-CSRF": authState.csrfToken }, body: JSON.stringify({ name, id, org_tramentoweb }) });
     form.reset();
     await loadOrganizations();
     refreshOrganizationSelect(id);
