@@ -449,6 +449,11 @@ function fillForm() {
   document.title = `Cardápio mensal · ${menu.institutionName} · OCTN`;
   const mapHref = `./mapa-dietas.html?institution=${encodeURIComponent(institutionId)}&month=${encodeURIComponent(month)}`;
   document.getElementById('diet-map-link').href = mapHref;
+  document.querySelector('.kitchen-documents a[href="./mapa-dietas.html"]').href = mapHref;
+  document.querySelectorAll('.kitchen-documents a[href^="./documentos-cozinha.html"]').forEach(link => {
+    const section = link.hash;
+    link.href = `./documentos-cozinha.html?institution=${encodeURIComponent(institutionId)}&month=${encodeURIComponent(month)}${section}`;
+  });
   document.getElementById('menu-status').value = menu.status || 'draft';
   document.getElementById('substitutions').value = menu.substitutions || '';
   document.getElementById('operational-notes').value = menu.operationalNotes || '';
@@ -537,6 +542,7 @@ function fillForm() {
   workspace.hidden = false;
   document.getElementById('save-menu').disabled = false;
   for (const id of ['print-day','print-week','print-month']) document.getElementById(id).disabled = false;
+  document.querySelectorAll('.plan-pdf').forEach(button => { button.disabled = false; });
 }
 
 function applyMenuView() {
@@ -1003,6 +1009,30 @@ for (const [id,scope] of [['print-day','day'],['print-week','week'],['print-mont
     preparePrint(collect(),scope);window.print();
   });
 }
+document.getElementById('show-simple-plan').addEventListener('click',()=>{
+  document.getElementById('menu-presentation').value='kitchen';
+  applyMenuView();
+  document.getElementById('show-simple-plan').setAttribute('aria-pressed','true');
+  document.getElementById('show-technical-plan').setAttribute('aria-pressed','false');
+});
+document.getElementById('show-technical-plan').addEventListener('click',()=>{
+  document.getElementById('menu-presentation').value='technical';
+  applyMenuView();
+  document.getElementById('show-simple-plan').setAttribute('aria-pressed','false');
+  document.getElementById('show-technical-plan').setAttribute('aria-pressed','true');
+});
+document.querySelectorAll('.plan-pdf').forEach(button=>button.addEventListener('click',()=>{
+  if(!menu)return;
+  const scope=viewerMode==='day'?'day':viewerMode==='week'?'week':'month';
+  const view=document.getElementById('menu-view');
+  if(scope==='day')view.value=menu.days[viewerMode==='day'?viewerDayIndex:viewerMode==='week'?(viewerWeek-1)*7:0].date;
+  else if(scope==='week')view.value=`week-${viewerMode==='week'?viewerWeek:viewerMode==='day'?Math.floor(viewerDayIndex/7)+1:1}`;
+  else view.value='month';
+  document.getElementById('menu-presentation').value=button.dataset.presentation;
+  applyMenuView();
+  preparePrint(collect(),scope);
+  window.print();
+}));
 document.getElementById('save-menu').addEventListener('click',async()=>{
   const button=document.getElementById('save-menu');
   const submitted=collect();

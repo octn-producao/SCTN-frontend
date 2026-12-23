@@ -72,11 +72,11 @@ function renderResident() {
   const workspace = document.getElementById('resident-workspace');
   workspace.hidden = !row;
   if (!row) return;
-  document.getElementById('resident-title').textContent = `${row.patientName} · dieta individual`;
+  document.getElementById('resident-title').textContent = `${row.patientName} · ${(row.dietType || (row.specialDiet ? 'special' : 'common')) === 'special' ? 'dieta especial' : 'dieta comum'}`;
   document.querySelectorAll('[data-resident]').forEach(input => {
     const key = input.dataset.resident;
     if (input.type === 'checkbox') input.checked = row[key] === true;
-    else input.value = row[key] || '';
+    else input.value = key === 'dietType' ? (row.dietType || (row.specialDiet ? 'special' : 'common')) : row[key] || '';
   });
   renderPatientDay();
 }
@@ -235,7 +235,7 @@ document.getElementById('add-resident').addEventListener('click', () => {
   const patient = roster.find(item => item.login === login);
   if (!patient) return message('Selecione um paciente cadastrado.', true);
   if (map.residents.some(row => row.patientLogin === login)) { selectedLogin = login; renderResidentList(); return; }
-  map.residents.push({ patientLogin: login, patientName: patient.name, bedNumber:'', comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] });
+  map.residents.push({ patientLogin: login, patientName: patient.name, bedNumber:'', dietType:'common', comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] });
   map.residents.sort((a,b) => a.patientName.localeCompare(b.patientName,'pt-BR'));
   selectedLogin = login; markDirty(); renderResidentList();
 });
@@ -252,7 +252,7 @@ document.getElementById('import-clinical').addEventListener('change', async even
       if (!names.has(old.patientLogin)) continue;
       let row = map.residents.find(resident => resident.patientLogin === old.patientLogin);
       if (!row) {
-        row = { patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), bedNumber:'', comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] };
+        row = { patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), bedNumber:'', dietType:old.dietType || (old.specialDiet ? 'special' : 'common'), comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] };
         map.residents.push(row);
       }
       for (const key of ['specialDiet','texture','risks','substitutions']) if (!row[key] && typeof old[key] === 'string') row[key] = old[key].slice(0, key === 'substitutions' ? 1000 : key === 'risks' ? 600 : key === 'specialDiet' ? 500 : 120);
@@ -278,6 +278,7 @@ document.querySelectorAll('[data-resident]').forEach(input => {
   input.addEventListener(input.type === 'checkbox' ? 'change' : 'input', () => {
     const row = currentResident(); if (!row) return;
     row[input.dataset.resident] = input.type === 'checkbox' ? input.checked : input.value;
+    if (input.dataset.resident === 'dietType') document.getElementById('resident-title').textContent = `${row.patientName} · ${row.dietType === 'special' ? 'dieta especial' : 'dieta comum'}`;
     markDirty();
   });
 });
@@ -305,7 +306,8 @@ document.getElementById('print-map').addEventListener('click', () => {
   const view = document.getElementById('print-view'); view.replaceChildren();
   const title = document.createElement('h1'); title.textContent = `Mapa de dietas · ${row.patientName}`;
   const details = document.createElement('p'); details.className = 'print-note';
-  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão da consultoria registrada' : 'Minuta'} · Nutricionista consultora/elaboradora: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Leito: ${row.bedNumber || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
+  const isSpecialDiet = (row.dietType || (row.specialDiet ? 'special' : 'common')) === 'special';
+  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão da consultoria registrada' : 'Minuta'} · Nutricionista consultora/elaboradora: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Leito: ${row.bedNumber || 'pendente'}. Tipo: ${isSpecialDiet ? 'DIETA ESPECIAL' : 'DIETA COMUM'}. Prescrição/dieta: ${isSpecialDiet ? row.specialDiet || 'não informada' : 'não se aplica'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
   const legalBasis = document.createElement('p'); legalBasis.className = 'print-note';
   legalBasis.textContent = 'CONSULTORIA NUTRICIONAL: este documento é produto de consultoria; não designa a profissional como RT da ILPI/UAN nem equivale à anotação de RT/ARAAN no CRN. A consultora responde pelo serviço prestado no escopo contratado. CLASSIFICAÇÃO: folha individual de apoio, de acesso restrito; manter a prescrição e a evolução no prontuário. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13 e 33; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; Lei Municipal de Salvador nº 9.525/2020, art. 66, XI; Lei BA nº 14.878/2025, art. 210, XI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
   view.append(title, details, legalBasis);
@@ -334,7 +336,7 @@ document.getElementById('print-kitchen-map').addEventListener('click', () => {
   const table = document.createElement('table'); table.className = 'kitchen-diet-map';
   const head = document.createElement('thead');
   const headRow = document.createElement('tr');
-  ['Residente / quarto / leito', 'Dieta especial prescrita / condições relevantes', 'Consistência dos alimentos', 'Consistência dos líquidos', 'Alergias / intolerâncias', 'Cuidados, substituições e hidratação', 'Conferência'].forEach(label => {
+  ['Residente / quarto / leito', 'Tipo de dieta (comum/especial) e prescrição', 'Consistência dos alimentos', 'Consistência dos líquidos', 'Alergias / intolerâncias', 'Cuidados, substituições e hidratação', 'Conferência'].forEach(label => {
     const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell);
   });
   head.append(headRow); table.append(head);
@@ -348,7 +350,7 @@ document.getElementById('print-kitchen-map').addEventListener('click', () => {
       row.swallowingConfirmed ? 'Deglutição conferida' : 'Deglutição pendente',
       `Data: ${row.reviewedAt || 'pendente'}`
     ].join(' · ');
-    [`${row.patientName}${row.bedNumber ? `\n${row.bedNumber}` : '\nLeito pendente'}`, [row.specialDiet, row.comorbidities ? `Condições registradas: ${row.comorbidities}` : ''].filter(Boolean).join('\n') || 'Não informado', row.texture || 'Não informado', row.liquidsTexture || 'Não informado', row.allergies || 'Não informado', [row.risks, row.substitutions ? `Substituições: ${row.substitutions}` : '', row.hydration ? `Hidratação: ${row.hydration}` : ''].filter(Boolean).join('\n') || 'Não informado', review].forEach(value => {
+    [`${row.patientName}${row.bedNumber ? `\n${row.bedNumber}` : '\nLeito pendente'}`, `${(row.dietType || (row.specialDiet ? 'special' : 'common')) === 'special' ? 'DIETA ESPECIAL' : 'DIETA COMUM'}\n${[row.dietType === 'common' ? '' : row.specialDiet, row.comorbidities ? `Condições registradas: ${row.comorbidities}` : ''].filter(Boolean).join('\n') || 'Não informado'}`, row.texture || 'Não informado', row.liquidsTexture || 'Não informado', row.allergies || 'Não informado', [row.risks, row.substitutions ? `Substituições: ${row.substitutions}` : '', row.hydration ? `Hidratação: ${row.hydration}` : ''].filter(Boolean).join('\n') || 'Não informado', review].forEach(value => {
       const cell = document.createElement('td'); cell.textContent = value; tr.append(cell);
     });
     body.append(tr);

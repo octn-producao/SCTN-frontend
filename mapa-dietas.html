@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="octn-api-url" content="https://backend-a3kp.onrender.com">
   <meta name="theme-color" content="#0a3157">
-  <title>Mapa de dietas · Geronvida · OCTN</title>
+  <title>Mapa de Dietas Especiais · OCTN</title>
   <link rel="icon" href="./public/imagens_pub/OCTN.png">
   <link rel="stylesheet" href="./cardapio.css?v=20261223-2">
   <link rel="stylesheet" href="./mapa-dietas.css?v=20261223-2">
@@ -14,7 +14,7 @@
 <body>
   <header class="topbar"><a class="brand" href="./index.html#formularios"><strong class="brand-mark">OCTN</strong><span>Área profissional</span></a><a id="back-to-menu" href="./cardapio.html">← Cardápio institucional</a></header>
   <main>
-    <section class="hero"><div><p class="eyebrow" id="map-context">Instituição</p><h1>Mapa de dietas por paciente</h1><p>Prescrições individuais e substituições vinculadas ao cardápio institucional.</p></div><div class="actions"><button type="button" id="print-map" disabled>Imprimir dieta individual</button><button type="button" id="print-kitchen-map" disabled>Imprimir mapa da cozinha</button><button type="button" id="save-map" class="primary" disabled>Salvar mapa</button></div></section>
+    <section class="hero"><div><p class="eyebrow" id="map-context">Instituição</p><h1>Mapa de Dietas Especiais</h1><p>Registro individual de dieta comum ou especial, prescrição, consistência e cuidados vinculados ao cardápio institucional.</p></div><div class="actions"><button type="button" id="print-map" disabled>Baixar PDF individual</button><button type="button" id="print-kitchen-map" disabled>Baixar PDF do mapa</button><button type="button" id="save-map" class="primary" disabled>Salvar mapa</button></div></section>
     <p class="message" id="map-message" role="status" aria-live="polite">Verificando sessão…</p>
     <p class="norm-reference">Classificação: o mapa é uma ferramenta operacional de apoio; a prescrição e a evolução devem permanecer no prontuário. Veja a <a href="./docs/documentos-normativos-ilpi.md" target="_blank" rel="noopener">matriz normativa</a>. Referências: RDC Anvisa 502/2021, arts. 13 e 33; Resolução CFN 600/2018, Anexo II, Nutrição Clínica/ILPI; Lei Municipal de Salvador 9.525/2020, art. 66, XI; Lei BA 14.878/2025, art. 210, XI.</p>
     <div id="map-workspace" hidden>
@@ -25,7 +25,7 @@
       <div id="resident-workspace" hidden>
         <section class="panel private"><label>Meta calórica individual prescrita (kcal/dia)<input data-resident="calorieTarget" type="number" min="500" max="6000" step="1" placeholder="Informar conforme prescrição"></label><p>Obrigatória para gerar o plano alimentar no TratamentoWeb.</p></section>
         <section class="panel private"><div class="section-heading"><h2 id="resident-title">Paciente</h2><button type="button" id="remove-resident">Remover do mapa</button></div><div class="formgrid two">
-          <label>Quarto / leito<input data-resident="bedNumber" maxlength="40" placeholder="Ex.: Leito 15"></label><label>Comorbidades registradas<textarea data-resident="comorbidities" maxlength="600" placeholder="Conferir no prontuário atual"></textarea></label>
+          <label>Quarto / leito<input data-resident="bedNumber" maxlength="40" placeholder="Ex.: Leito 15"></label><label>Tipo de dieta individual<select data-resident="dietType"><option value="common">Dieta comum</option><option value="special">Dieta especial</option></select></label><label>Comorbidades registradas<textarea data-resident="comorbidities" maxlength="600" placeholder="Conferir no prontuário atual"></textarea></label>
           <label>Dieta especial prescrita<textarea data-resident="specialDiet" maxlength="500" placeholder="Prescrição atual, sem inferir pelo diagnóstico"></textarea></label>
           <label>Consistência dos alimentos<input data-resident="texture" maxlength="120" placeholder="Conforme avaliação atual"></label>
           <label>Consistência dos líquidos<input data-resident="liquidsTexture" maxlength="120" placeholder="Conforme avaliação atual"></label>
