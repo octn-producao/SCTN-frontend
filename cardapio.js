@@ -808,6 +808,10 @@ function preparePrint(current, scope) {
   const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão clínica registrada'}[current.status] || current.status;
   statusNote.textContent=`Status: ${statusLabel}. Nutricionista: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. O censo indica porções totais por refeição.`;
   printView.append(statusNote);
+  const legalBasis = document.createElement('p');
+  legalBasis.className = 'print-note';
+  legalBasis.textContent = 'CLASSIFICAÇÃO: cardápio e folhas semanal/mensal são instrumentos do planejamento profissional; a legislação citada não determina este modelo gráfico. Referências: RDC Anvisa nº 502/2021, arts. 13, 44–46; RDC Anvisa nº 216/2004; Resolução CFN nº 600/2018, Anexo II (UAN institucional/ILPI).';
+  printView.append(legalBasis);
   if (operations && !dirty) {
     if (period) {
       const section = document.createElement('section'); section.className = 'print-operations';

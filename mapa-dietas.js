@@ -170,6 +170,7 @@ function fillPage() {
   document.getElementById('map-workspace').hidden = false;
   document.getElementById('save-map').disabled = false;
   document.getElementById('print-map').disabled = false;
+  document.getElementById('print-kitchen-map').disabled = false;
 }
 document.getElementById('resident-select').addEventListener('change', event => { selectedLogin = event.target.value; renderResident(); });
 document.getElementById('menu-date').addEventListener('change', () => { clearTreatmentWebPreview(); renderPatientDay(); });
@@ -234,7 +235,7 @@ document.getElementById('add-resident').addEventListener('click', () => {
   const patient = roster.find(item => item.login === login);
   if (!patient) return message('Selecione um paciente cadastrado.', true);
   if (map.residents.some(row => row.patientLogin === login)) { selectedLogin = login; renderResidentList(); return; }
-  map.residents.push({ patientLogin: login, patientName: patient.name, comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] });
+  map.residents.push({ patientLogin: login, patientName: patient.name, bedNumber:'', comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] });
   map.residents.sort((a,b) => a.patientName.localeCompare(b.patientName,'pt-BR'));
   selectedLogin = login; markDirty(); renderResidentList();
 });
@@ -251,7 +252,7 @@ document.getElementById('import-clinical').addEventListener('change', async even
       if (!names.has(old.patientLogin)) continue;
       let row = map.residents.find(resident => resident.patientLogin === old.patientLogin);
       if (!row) {
-        row = { patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] };
+        row = { patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), bedNumber:'', comorbidities:'', specialDiet:'', texture:'', liquidsTexture:'', allergies:'', risks:'', substitutions:'', hydration:'', reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[] };
         map.residents.push(row);
       }
       for (const key of ['specialDiet','texture','risks','substitutions']) if (!row[key] && typeof old[key] === 'string') row[key] = old[key].slice(0, key === 'substitutions' ? 1000 : key === 'risks' ? 600 : key === 'specialDiet' ? 500 : 120);
@@ -304,8 +305,10 @@ document.getElementById('print-map').addEventListener('click', () => {
   const view = document.getElementById('print-view'); view.replaceChildren();
   const title = document.createElement('h1'); title.textContent = `Mapa de dietas · ${row.patientName}`;
   const details = document.createElement('p'); details.className = 'print-note';
-  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
-  view.append(title, details);
+  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Leito: ${row.bedNumber || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
+  const legalBasis = document.createElement('p'); legalBasis.className = 'print-note';
+  legalBasis.textContent = 'CLASSIFICAÇÃO: folha individual de apoio, de acesso restrito; manter a prescrição e a evolução no prontuário. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13 e 33; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
+  view.append(title, details, legalBasis);
   const selection = selectedDate();
   const days = selection === 'month' ? menu.days : selection.startsWith('week-')
     ? menu.days.slice((Number(selection.slice(5)) - 1) * 7, Number(selection.slice(5)) * 7)
@@ -316,6 +319,41 @@ document.getElementById('print-map').addEventListener('click', () => {
     const total = document.createElement('p'); total.className = 'print-note'; total.textContent = `Total: ${formatNutrients(result.total)}`;
     view.append(heading, result.grid, total);
   });
+  window.print();
+});
+document.getElementById('print-kitchen-map').addEventListener('click', () => {
+  if (!map?.residents?.length) return message('Adicione residentes e confira as dietas antes de imprimir o mapa.', true);
+  const view = document.getElementById('print-view'); view.replaceChildren();
+  const title = document.createElement('h1'); title.textContent = `Mapa de dietas da cozinha · ${menu.institutionName}`;
+  const status = document.createElement('p'); status.className = 'print-note';
+  status.textContent = `${menu.organization} · Cardápio ${month} · ${map.status === 'approved' ? 'REVISÃO CLÍNICA REGISTRADA' : 'MINUTA — NÃO USAR COMO ORIENTAÇÃO DE PRODUÇÃO'} · Nutricionista: ${map.review?.nutritionist || 'pendente'} · CRN: ${map.review?.crn || 'pendente'} · Revisão: ${map.review?.reviewedAt || 'pendente'}`;
+  const notice = document.createElement('p'); notice.className = 'print-note';
+  notice.textContent = 'Uso restrito da equipe autorizada. Confira a prescrição vigente e o prontuário antes do preparo e da oferta. Diagnóstico isolado não define dieta.';
+  const legalBasis = document.createElement('p'); legalBasis.className = 'print-note';
+  legalBasis.textContent = 'CLASSIFICAÇÃO: registro operacional para apoiar a prescrição individual e a supervisão da oferta; este formato de mapa não é formulário imposto pela norma. Acesso restrito: contém dados de saúde. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13, 33 e 45; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
+  const table = document.createElement('table'); table.className = 'kitchen-diet-map';
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  ['Residente / quarto / leito', 'Dieta especial prescrita / condições relevantes', 'Consistência dos alimentos', 'Consistência dos líquidos', 'Alergias / intolerâncias', 'Cuidados, substituições e hidratação', 'Conferência'].forEach(label => {
+    const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell);
+  });
+  head.append(headRow); table.append(head);
+  const body = document.createElement('tbody');
+  [...map.residents].sort((a,b) => a.patientName.localeCompare(b.patientName, 'pt-BR')).forEach(row => {
+    const tr = document.createElement('tr');
+    const review = [
+      row.residenceConfirmed ? 'Residência confirmada' : 'RESIDÊNCIA PENDENTE',
+      row.dietOrderConfirmed ? 'Prescrição conferida' : 'Prescrição pendente',
+      row.allergiesConfirmed ? 'Alergias conferidas' : 'Alergias pendentes',
+      row.swallowingConfirmed ? 'Deglutição conferida' : 'Deglutição pendente',
+      `Data: ${row.reviewedAt || 'pendente'}`
+    ].join(' · ');
+    [`${row.patientName}${row.bedNumber ? `\n${row.bedNumber}` : '\nLeito pendente'}`, [row.specialDiet, row.comorbidities ? `Condições registradas: ${row.comorbidities}` : ''].filter(Boolean).join('\n') || 'Não informado', row.texture || 'Não informado', row.liquidsTexture || 'Não informado', row.allergies || 'Não informado', [row.risks, row.substitutions ? `Substituições: ${row.substitutions}` : '', row.hydration ? `Hidratação: ${row.hydration}` : ''].filter(Boolean).join('\n') || 'Não informado', review].forEach(value => {
+      const cell = document.createElement('td'); cell.textContent = value; tr.append(cell);
+    });
+    body.append(tr);
+  });
+  table.append(body); view.append(title, status, notice, legalBasis, table);
   window.print();
 });
 window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
@@ -337,7 +375,7 @@ async function start() {
     if (result.source === 'initial' && result.legacyAdaptations?.length) {
       const names = new Map(roster.map(patient => [patient.login, patient.name]));
       map.residents = result.legacyAdaptations.filter(old => names.has(old.patientLogin)).map(old => ({
-        patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), comorbidities:'', specialDiet:old.specialDiet || '',
+        patientLogin:old.patientLogin, patientName:names.get(old.patientLogin), bedNumber:'', comorbidities:'', specialDiet:old.specialDiet || '',
         texture:old.texture || '', liquidsTexture:'', allergies:'', risks:old.risks || '', substitutions:old.substitutions || '', hydration:'',
         reviewedAt:'', residenceConfirmed:false, dietOrderConfirmed:false, allergiesConfirmed:false, swallowingConfirmed:false, adjustments:[],
       }));
