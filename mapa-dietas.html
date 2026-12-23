@@ -7,16 +7,16 @@
   <meta name="theme-color" content="#0a3157">
   <title>Mapa de dietas · Geronvida · OCTN</title>
   <link rel="icon" href="./public/imagens_pub/OCTN.png">
-  <link rel="stylesheet" href="./cardapio.css?v=20261223-1">
-  <link rel="stylesheet" href="./mapa-dietas.css?v=20261223-1">
-  <script src="./mapa-dietas.js?v=20261223-1" defer></script>
+  <link rel="stylesheet" href="./cardapio.css?v=20261223-2">
+  <link rel="stylesheet" href="./mapa-dietas.css?v=20261223-2">
+  <script src="./mapa-dietas.js?v=20261223-2" defer></script>
 </head>
 <body>
   <header class="topbar"><a class="brand" href="./index.html#formularios"><strong class="brand-mark">OCTN</strong><span>Área profissional</span></a><a id="back-to-menu" href="./cardapio.html">← Cardápio institucional</a></header>
   <main>
     <section class="hero"><div><p class="eyebrow" id="map-context">Instituição</p><h1>Mapa de dietas por paciente</h1><p>Prescrições individuais e substituições vinculadas ao cardápio institucional.</p></div><div class="actions"><button type="button" id="print-map" disabled>Imprimir dieta individual</button><button type="button" id="print-kitchen-map" disabled>Imprimir mapa da cozinha</button><button type="button" id="save-map" class="primary" disabled>Salvar mapa</button></div></section>
     <p class="message" id="map-message" role="status" aria-live="polite">Verificando sessão…</p>
-    <p class="norm-reference">Classificação: o mapa é uma ferramenta operacional de apoio; a prescrição e a evolução devem permanecer no prontuário. Veja a <a href="./docs/documentos-normativos-ilpi.md" target="_blank" rel="noopener">matriz normativa</a>. Referências: RDC Anvisa 502/2021, arts. 13 e 33; Resolução CFN 600/2018, Anexo II, Nutrição Clínica/ILPI.</p>
+    <p class="norm-reference">Classificação: o mapa é uma ferramenta operacional de apoio; a prescrição e a evolução devem permanecer no prontuário. Veja a <a href="./docs/documentos-normativos-ilpi.md" target="_blank" rel="noopener">matriz normativa</a>. Referências: RDC Anvisa 502/2021, arts. 13 e 33; Resolução CFN 600/2018, Anexo II, Nutrição Clínica/ILPI; Lei Municipal de Salvador 9.525/2020, art. 66, XI; Lei BA 14.878/2025, art. 210, XI.</p>
     <div id="map-workspace" hidden>
       <section class="panel private"><h2>Planos individuais no TratamentoWeb</h2><p>Selecione dia, semana ou mês em “Período do cardápio”. Confira a prévia antes de criar os planos. O envio acrescenta documentos por paciente e data, sem alterar planos existentes. Os novos planos ficam sem marcação de plano atual para preservar o acompanhamento individual.</p><div class="actions"><button type="button" id="preview-treatmentweb">Conferir planos</button><button type="button" id="publish-treatmentweb" disabled>Criar planos no TratamentoWeb</button></div><p id="treatmentweb-plan-status" role="status">Conecte sua conta no cardápio institucional e conclua a revisão clínica.</p><div id="treatmentweb-plan-preview"></div></section>
       <div class="notice"><strong>Acesso restrito.</strong> <span id="map-history">O documento-base menciona 22 residentes; o recorte clínico local de 08/12/2026 contém 17 cadastros.</span> O cadastro da organização não confirma residência na instituição. Confira o censo, alergias, prescrições, avaliações de deglutição e metas atuais antes de usar este mapa. Diagnósticos isolados não definem automaticamente uma dieta.</div>

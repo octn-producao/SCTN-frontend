@@ -810,7 +810,7 @@ function preparePrint(current, scope) {
   printView.append(statusNote);
   const legalBasis = document.createElement('p');
   legalBasis.className = 'print-note';
-  legalBasis.textContent = 'CLASSIFICAÇÃO: cardápio e folhas semanal/mensal são instrumentos do planejamento profissional; a legislação citada não determina este modelo gráfico. Referências: RDC Anvisa nº 502/2021, arts. 13, 44–46; RDC Anvisa nº 216/2004; Resolução CFN nº 600/2018, Anexo II (UAN institucional/ILPI).';
+  legalBasis.textContent = 'CLASSIFICAÇÃO: cardápio e folhas semanal/mensal são instrumentos do planejamento profissional; a legislação citada não determina este modelo gráfico. Referências: RDC Anvisa nº 502/2021, arts. 13, 44–46; RDC Anvisa nº 216/2004; Resolução CFN nº 600/2018, Anexo II; Lei Municipal de Salvador nº 9.525/2020, arts. 66, XI, e 79–81; Lei BA nº 14.878/2025, arts. 124–140.';
   printView.append(legalBasis);
   if (operations && !dirty) {
     if (period) {
