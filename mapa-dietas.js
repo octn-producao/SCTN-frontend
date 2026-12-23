@@ -1,4 +1,4 @@
-const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
+﻿const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
 const params = new URLSearchParams(location.search);
 const institutionId = params.get('institution') || 'geronvida';
 const month = params.get('month') || '2027-01';
@@ -305,9 +305,9 @@ document.getElementById('print-map').addEventListener('click', () => {
   const view = document.getElementById('print-view'); view.replaceChildren();
   const title = document.createElement('h1'); title.textContent = `Mapa de dietas · ${row.patientName}`;
   const details = document.createElement('p'); details.className = 'print-note';
-  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão clínica registrada' : 'Minuta'} · Nutricionista: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Leito: ${row.bedNumber || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
+  details.textContent = `${menu.institutionName} · ${month} · ${map.status === 'approved' ? 'Revisão da consultoria registrada' : 'Minuta'} · Nutricionista consultora/elaboradora: ${map.review.nutritionist || 'pendente'} · CRN: ${map.review.crn || 'pendente'}. Leito: ${row.bedNumber || 'pendente'}. Dieta: ${row.specialDiet || 'pendente'}. Consistência: ${row.texture || 'pendente'}. Líquidos: ${row.liquidsTexture || 'pendente'}. Alergias: ${row.allergies || 'pendente'}.`;
   const legalBasis = document.createElement('p'); legalBasis.className = 'print-note';
-  legalBasis.textContent = 'CLASSIFICAÇÃO: folha individual de apoio, de acesso restrito; manter a prescrição e a evolução no prontuário. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13 e 33; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; Lei Municipal de Salvador nº 9.525/2020, art. 66, XI; Lei BA nº 14.878/2025, art. 210, XI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
+  legalBasis.textContent = 'CONSULTORIA NUTRICIONAL: este documento é produto de consultoria; não designa a profissional como RT da ILPI/UAN nem equivale à anotação de RT/ARAAN no CRN. A consultora responde pelo serviço prestado no escopo contratado. CLASSIFICAÇÃO: folha individual de apoio, de acesso restrito; manter a prescrição e a evolução no prontuário. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13 e 33; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; Lei Municipal de Salvador nº 9.525/2020, art. 66, XI; Lei BA nº 14.878/2025, art. 210, XI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
   view.append(title, details, legalBasis);
   const selection = selectedDate();
   const days = selection === 'month' ? menu.days : selection.startsWith('week-')
@@ -326,11 +326,11 @@ document.getElementById('print-kitchen-map').addEventListener('click', () => {
   const view = document.getElementById('print-view'); view.replaceChildren();
   const title = document.createElement('h1'); title.textContent = `Mapa de dietas da cozinha · ${menu.institutionName}`;
   const status = document.createElement('p'); status.className = 'print-note';
-  status.textContent = `${menu.organization} · Cardápio ${month} · ${map.status === 'approved' ? 'REVISÃO CLÍNICA REGISTRADA' : 'MINUTA — NÃO USAR COMO ORIENTAÇÃO DE PRODUÇÃO'} · Nutricionista: ${map.review?.nutritionist || 'pendente'} · CRN: ${map.review?.crn || 'pendente'} · Revisão: ${map.review?.reviewedAt || 'pendente'}`;
+  status.textContent = `${menu.organization} · Cardápio ${month} · ${map.status === 'approved' ? 'REVISÃO DA CONSULTORIA REGISTRADA' : 'MINUTA — NÃO USAR COMO ORIENTAÇÃO DE PRODUÇÃO'} · Nutricionista consultora/elaboradora: ${map.review?.nutritionist || 'pendente'} · CRN: ${map.review?.crn || 'pendente'} · Revisão: ${map.review?.reviewedAt || 'pendente'}`;
   const notice = document.createElement('p'); notice.className = 'print-note';
   notice.textContent = 'Uso restrito da equipe autorizada. Confira a prescrição vigente e o prontuário antes do preparo e da oferta. Diagnóstico isolado não define dieta.';
   const legalBasis = document.createElement('p'); legalBasis.className = 'print-note';
-  legalBasis.textContent = 'CLASSIFICAÇÃO: registro operacional para apoiar a prescrição individual e a supervisão da oferta; este formato de mapa não é formulário imposto pela norma. Acesso restrito: contém dados de saúde. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13, 33 e 45; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; Lei Municipal de Salvador nº 9.525/2020, art. 66, XI; Lei BA nº 14.878/2025, arts. 124–140 e 210, XI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
+  legalBasis.textContent = 'CONSULTORIA NUTRICIONAL: este mapa é produto de consultoria; não designa a profissional como RT da ILPI/UAN nem equivale à anotação de RT/ARAAN no CRN. A consultora responde pelo serviço prestado no escopo contratado. CLASSIFICAÇÃO: registro operacional para apoiar a prescrição individual e a supervisão da oferta; este formato de mapa não é formulário imposto pela norma. Acesso restrito: contém dados de saúde. Referências: RDC Anvisa nº 502/2021, arts. 6º, II, 13, 33 e 45; Resolução CFN nº 600/2018, Anexo II, Nutrição Clínica em ILPI; Lei Municipal de Salvador nº 9.525/2020, art. 66, XI; Lei BA nº 14.878/2025, arts. 124–140 e 210, XI; LGPD (Lei nº 13.709/2018), arts. 5º, II, e 11.';
   const table = document.createElement('table'); table.className = 'kitchen-diet-map';
   const head = document.createElement('thead');
   const headRow = document.createElement('tr');
@@ -389,3 +389,6 @@ async function start() {
   } catch (error) { message(error.message, true); }
 }
 start();
+
+
+

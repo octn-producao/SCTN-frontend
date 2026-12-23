@@ -1,4 +1,4 @@
-const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
+﻿const apiUrl = document.querySelector('meta[name="octn-api-url"]')?.content?.trim().replace(/\/$/, '') || '';
 const params = new URLSearchParams(location.search);
 const institutionId = params.get('institution') || 'geronvida';
 const month = params.get('month') || '2027-01';
@@ -805,12 +805,12 @@ function preparePrint(current, scope) {
   printView.append(table);
   const statusNote=document.createElement('p');
   statusNote.className='print-note';
-  const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão clínica registrada'}[current.status] || current.status;
-  statusNote.textContent=`Status: ${statusLabel}. Nutricionista: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. O censo indica porções totais por refeição.`;
+  const statusLabel = {draft:'Minuta',ready_for_review:'Aguardando revisão',approved:'Revisão da consultoria registrada'}[current.status] || current.status;
+  statusNote.textContent=`Status: ${statusLabel}. Nutricionista consultora/elaboradora: ${current.review.nutritionist || 'pendente'} · CRN: ${current.review.crn || 'pendente'}. O censo indica porções totais por refeição.`;
   printView.append(statusNote);
   const legalBasis = document.createElement('p');
   legalBasis.className = 'print-note';
-  legalBasis.textContent = 'CLASSIFICAÇÃO: cardápio e folhas semanal/mensal são instrumentos do planejamento profissional; a legislação citada não determina este modelo gráfico. Referências: RDC Anvisa nº 502/2021, arts. 13, 44–46; RDC Anvisa nº 216/2004; Resolução CFN nº 600/2018, Anexo II; Lei Municipal de Salvador nº 9.525/2020, arts. 66, XI, e 79–81; Lei BA nº 14.878/2025, arts. 124–140.';
+  legalBasis.textContent = 'CONSULTORIA NUTRICIONAL: este cardápio é produto de consultoria e não designa a profissional como RT da ILPI/UAN nem equivale à anotação de RT/ARAAN no CRN. A consultora responde pelo serviço técnico que prestou no escopo contratado; a instituição deve manter seu profissional formalmente designado. CLASSIFICAÇÃO: folha de planejamento, sem modelo gráfico imposto. Referências: Resolução CFN nº 600/2018, art. 4º; Resolução CFN nº 795/2024; RDC Anvisa nº 502/2021, arts. 13, 44–46; RDC Anvisa nº 216/2004; Resolução CFN nº 600/2018, Anexo II; Lei Municipal de Salvador nº 9.525/2020, arts. 66, XI, e 79–81; Lei BA nº 14.878/2025, arts. 124–140.';
   printView.append(legalBasis);
   if (operations && !dirty) {
     if (period) {
@@ -1047,3 +1047,5 @@ async function start() {
   } catch(error){setMessage(error.message,true);}
 }
 start();
+
+
